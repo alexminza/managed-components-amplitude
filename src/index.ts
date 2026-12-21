@@ -159,7 +159,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
         event: settings.dataLayerEventName || 'amplitude_identity_ready',
         amplitude_identity: {
           deviceId: eventData.device_id,
-          sessionId: Number(eventData.session_id),
+          sessionId: eventData.session_id,
           ...(sessionTimeout > 0 && { sessionTimeout }),
         },
       })

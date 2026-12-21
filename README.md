@@ -18,11 +18,11 @@ This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.de
 
 #### Share Device and Session IDs `boolean` _optional_
 
-`dataLayerIdentity` Share the [Amplitude device and session IDs](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions) from the pageview with other tags through the data layer. When configured, the timeout is included as `amplitude_identity.sessionTimeout` in milliseconds. Off by default. Requires the Pageviews action and [permission to run scripts in the browser](https://managedcomponents.dev/specs/manifest/permissions/).
+`dataLayerIdentity` Toggle on this field to share the [Amplitude device and session IDs](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions) with other tags through the data layer on each pageview. If you set a session timeout, the event includes it in milliseconds as `amplitude_identity.sessionTimeout`. ID sharing is off by default and requires the Pageviews action and [permission to run scripts in the browser](https://managedcomponents.dev/specs/manifest/permissions/).
 
 #### Data Layer Event Name `string` _optional_
 
-`dataLayerEventName` Choose a unique name for the data layer event that carries the IDs. The default is `amplitude_identity_ready`.
+`dataLayerEventName` Use this field to change the name of the data layer event that shares the device and session IDs. The default is `amplitude_identity_ready`.
 
 #### EU Data Residency `boolean` _optional_
 
@@ -34,7 +34,7 @@ This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.de
 
 #### Session Timeout `Integer`, _optional_
 
-`sessionTimeout` By default, Zaraz keeps the [session ID](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) in session-scoped storage without an inactivity timeout. Clear this field to restore the default behavior. A positive value sets the timeout in milliseconds. Each event the component receives refreshes the expiry. The first event after expiry starts a new session. Use `1800000` (30 minutes) to match the [Amplitude Browser SDK default](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions).
+`sessionTimeout` Use this field to set the session inactivity timeout in milliseconds. Enter `1800000` (30 minutes) to match the [Amplitude Browser SDK default](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions). By default, the [session ID](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) does not expire due to inactivity. Clear this field to restore that behavior.
 
 ## Fields Description
 

@@ -1,25 +1,17 @@
 import { ComponentSettings, Manager, MCEvent } from '@managed-components/types'
-import { minIdLength, normalizeId } from './ids'
 import UAParser from 'ua-parser-js'
 import { shareIdentity } from './identity'
 
-const getUserId = ({ type, payload }: MCEvent, minimum: number) => {
-  const direct = normalizeId(payload.user_id, minimum)
-  if (direct || type !== 'ecommerce') return direct
-  return normalizeId(payload.ecommerce?.user_id, minimum)
-}
+// https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
+const getUserId = ({ payload }: MCEvent) =>
+  payload.user_id == null ? undefined : String(payload.user_id)
 
-const getDeviceId = (
-  { client, payload }: MCEvent,
-  minimum: number,
-  exposeIdentity: boolean
-) => {
+const getDeviceId = ({ client, payload }: MCEvent, exposeIdentity: boolean) => {
   const stored = client.get('device_id')
-  const supplied = normalizeId(payload.device_id, minimum)
-  const deviceId =
-    supplied ??
-    normalizeId(stored, minimum) ??
-    crypto.randomUUID().padEnd(minimum, '0')
+  const supplied = payload.device_id != null
+  const deviceId = supplied
+    ? String(payload.device_id)
+    : stored ?? crypto.randomUUID()
   const changed = deviceId !== stored
   if (changed && (!supplied || exposeIdentity)) {
     client.set('device_id', deviceId, { scope: 'infinite' })
@@ -74,14 +66,12 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     const { client } = event
     const parsedUserAgent = UAParser(client.userAgent)
     const payload = ecomPayload ? ecomPayload : event.payload
-    const userId = getUserId(event, minIdLength(settings.min_id_length))
+    const userId = getUserId(event)
     delete payload.eu_data
 
     const eventData = {
       event_type: pageview ? 'pageview' : payload.event_type,
-      ...(userId && {
-        user_id: userId,
-      }),
+      user_id: userId,
       event_properties: { url: client.url },
       user_properties: {},
       groups: {},
@@ -208,11 +198,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       sessionId = Date.now()
       event.client.set('session_id', String(sessionId), { scope: 'session' })
     }
-    const { deviceId, changed } = getDeviceId(
-      event,
-      minIdLength(settings.min_id_length),
-      exposeIdentity
-    )
+    const { deviceId, changed } = getDeviceId(event, exposeIdentity)
     if (!pageview || trackPageviews) {
       const isEUEndpoint = !!event.payload.eu_data
       const ecommerce = type === 'ecommerce' ? ecomDataMap(event) : undefined
@@ -232,8 +218,8 @@ export default async function (manager: Manager, settings: ComponentSettings) {
   const sendEvent = async (eventData: any, isEUEndpoint: boolean) => {
     const requestBody = {
       api_key: settings.api_key,
-      ...(settings.min_id_length && {
-        options: { min_id_length: minIdLength(settings.min_id_length) },
+      ...(settings.min_id_length != null && {
+        options: { min_id_length: Number(settings.min_id_length) },
       }),
       events: [eventData],
     }

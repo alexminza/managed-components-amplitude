@@ -52,18 +52,16 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       id > 0 &&
       (!sessionTimeout || now - lastActivity <= sessionTimeout)
     ) {
-      return { sessionId: id, changed: false }
+      return id
     }
     client.set('session_id', String(now), { scope: 'session' })
-    return { sessionId: now, changed: true }
+    return now
   }
 
   const getEventData = (
     event: MCEvent,
     pageview: boolean,
-    deviceId: string,
-    sessionId: number,
-    ecomPayload?: MCEvent['payload']
+    ecomPayload?: any
   ) => {
     const { client } = event
     const parsedUserAgent = UAParser(client.userAgent)
@@ -73,6 +71,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     const userId = getUserId(event) ?? payload.user_id
     delete payload.eu_data
 
+    const identity = exposeIdentity && shareEventIdentity(event, pageview)
     const eventData = {
       event_type: pageview ? 'pageview' : payload.event_type,
       ...(userId && {
@@ -84,12 +83,12 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       language: client.language,
       ip: client.ip,
       event_id: getEventId(event),
-      session_id: sessionId,
+      session_id: identity ? identity.sessionId : getSessionId(event),
       os_name: parsedUserAgent.os.name,
       os_version: parsedUserAgent.os.version,
       device_manufacturer: parsedUserAgent.device.vendor,
       device_model: parsedUserAgent.device.model,
-      device_id: deviceId,
+      device_id: identity ? identity.deviceId : getDeviceId(event),
       ...(payload.app_version && {
         app_version: payload.app_version,
       }),
@@ -171,40 +170,52 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       ? name.trim()
       : 'amplitude_identity_ready'
 
-  const handleEvent = (event: MCEvent) => {
-    const { type } = event
-    const pageview = type === 'pageview'
-    // https://github.com/managed-components/amplitude/issues/19
-    if (pageview && !trackPageviews && !exposeIdentity) return
+  const shareEventIdentity = (event: MCEvent, pageview: boolean) => {
+    const { client } = event
+    const previous = !pageview && client.get('session_id')
+    // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
+    let sessionId = Number(getSessionId(event))
+    if (!Number.isSafeInteger(sessionId) || sessionId <= 0) {
+      sessionId = Date.now()
+      client.set('session_id', String(sessionId), { scope: 'session' })
+    }
+    const deviceId = getDeviceId(event)
+    if (pageview || sessionId !== Number(previous)) {
+      // A one-event override must not change the browser device on session rollover.
+      const browserId = pageview ? deviceId : client.get('device_id')
+      if (browserId)
+        shareIdentity(client, identityEventName, browserId, sessionId)
+    }
+    return { deviceId, sessionId }
+  }
 
-    // Data layer compatibility mode may forward this component's own push.
-    if (
-      exposeIdentity &&
-      type === 'event' &&
-      event.payload.event_type === identityEventName
-    ) {
+  manager.addEventListener('pageview', async event => {
+    // https://github.com/managed-components/amplitude/issues/19
+    if (!trackPageviews) {
+      if (exposeIdentity) shareEventIdentity(event, true)
       return
     }
 
-    const { sessionId, changed } = getSessionId(event)
-    const deviceId = getDeviceId(event)
-    if (!pageview || trackPageviews) {
-      const isEUEndpoint = !!event.payload.eu_data
-      const ecommerce = type === 'ecommerce' ? ecomDataMap(event) : undefined
-      const data = getEventData(event, pageview, deviceId, sessionId, ecommerce)
-      sendEvent(data, isEUEndpoint)
-    }
-    if (exposeIdentity && (pageview || changed)) {
-      // A one-event override must not change the browser device on session rollover.
-      const browserId = pageview ? deviceId : event.client.get('device_id')
-      if (browserId)
-        shareIdentity(event.client, identityEventName, browserId, sessionId)
-    }
-  }
+    const isEUEndpoint = !!event.payload.eu_data
+    const eventData = getEventData(event, true)
+    sendEvent(eventData, isEUEndpoint)
+  })
 
-  for (const type of ['pageview', 'event', 'ecommerce']) {
-    manager.addEventListener(type, handleEvent)
-  }
+  manager.addEventListener('event', async event => {
+    // Data layer compatibility mode may forward this component's own push.
+    if (exposeIdentity && event.payload.event_type === identityEventName) return
+
+    const isEUEndpoint = !!event.payload.eu_data
+    const eventData = getEventData(event, false)
+    sendEvent(eventData, isEUEndpoint)
+  })
+
+  manager.addEventListener('ecommerce', async event => {
+    const isEUEndpoint = !!event.payload.eu_data
+    const ecomPayload = ecomDataMap(event)
+    const eventData = getEventData(event, false, ecomPayload)
+    sendEvent(eventData, isEUEndpoint)
+  })
 
   // sendEvent function is the main functions to send a server side request
   const sendEvent = async (eventData: any, isEUEndpoint: boolean) => {

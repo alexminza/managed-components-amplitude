@@ -18,15 +18,15 @@ This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.de
 
 #### Expose Identity `boolean` _optional_
 
-`exposeIdentity` pushes `amplitude_identity.deviceId` and `amplitude_identity.sessionId` to `window.dataLayer` on pageview and when a new session starts. Use these IDs to initialize the [Browser SDK](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions). Repeated pairs on the same page are suppressed. Defaults to `false`. Requires the optional [`execute_unsafe_scripts` permission](https://managedcomponents.dev/specs/manifest/permissions/). Server-side delivery continues if permission is denied.
+`exposeIdentity` Pushes `amplitude_identity.deviceId` and `amplitude_identity.sessionId` to `window.dataLayer` on pageview and when a new session starts. Use these IDs to initialize the [Browser SDK](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions). Repeated pairs on the same page are suppressed. Defaults to `false`. Requires the optional [`execute_unsafe_scripts` permission](https://managedcomponents.dev/specs/manifest/permissions/). Server-side delivery continues if permission is denied.
 
 #### Identity Event Name `string` _optional_
 
-`identityEventName` sets the data layer event name. Defaults to `amplitude_identity_ready`. When sharing is enabled, the component ignores regular tracks with this name.
+`identityEventName` Sets the data layer event name. Defaults to `amplitude_identity_ready`. When sharing is enabled, the component ignores regular tracks with this name.
 
 #### Track Pageviews `boolean` _optional_
 
-`trackPageviews` sends pageviews to Amplitude by default (`true`). To share IDs without sending a pageview, keep the `pageview` action enabled, set `trackPageviews` to `false` and enable `exposeIdentity`.
+`trackPageviews` Sends pageviews to Amplitude by default (`true`). To share IDs without sending a pageview, keep the `pageview` action enabled, set `trackPageviews` to `false` and enable `exposeIdentity`.
 
 #### EU Data Residency `boolean` _optional_
 
@@ -38,7 +38,7 @@ This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.de
 
 #### Session Timeout `Integer`, _optional_
 
-`sessionTimeout` sets the inactivity limit in milliseconds. Use `1800000` to match the [Amplitude Browser SDK default](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions). The first event after the limit is exceeded starts a new [session](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) on the same device. If omitted, non-positive or invalid, the session lasts until client storage clears it.
+`sessionTimeout` Sets the inactivity limit in milliseconds. Use `1800000` to match the [Amplitude Browser SDK default](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions). The first event after the limit is exceeded starts a new [session](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) on the same device. If omitted, non-positive or invalid, the session lasts until client storage clears it.
 
 ## Fields Description
 
@@ -62,7 +62,7 @@ Amplitude distinguishes between Event Properties, User Properties, and Group Pro
 
 ##### Insert ID `string` _optional_
 
-`insert_id` identifies an event for [deduplication](https://amplitude.com/docs/apis/analytics/http-v2#event-deduplication). If omitted, the component uses the string `order_id` only for [Order Completed](https://amplitude.com/docs/data/sources/instrument-checkout-funnel#order-completed) events with a numeric amount. Give each refund a distinct `insert_id`.
+`insert_id` Identifies an event for [deduplication](https://amplitude.com/docs/apis/analytics/http-v2#event-deduplication). If omitted, the component uses the string `order_id` only for [Order Completed](https://amplitude.com/docs/data/sources/instrument-checkout-funnel#order-completed) events with a numeric amount. Give each refund a distinct `insert_id`.
 
 ##### User Properties `object` _optional_
 
@@ -74,7 +74,7 @@ Amplitude distinguishes between Event Properties, User Properties, and Group Pro
 
 ##### User ID `string` _optional_
 
-`user_id` identifies a known user in [Amplitude HTTP V2](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys). For ecommerce events, the component uses the ID from the ecommerce payload when the top-level ID is missing.
+`user_id` Identifies a known user in [Amplitude HTTP V2](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys). For ecommerce events, the component uses the ID from the ecommerce payload when the top-level ID is missing.
 
 ---
 

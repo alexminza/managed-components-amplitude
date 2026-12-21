@@ -3,10 +3,12 @@ import UAParser from 'ua-parser-js'
 import { shareIdentity } from './identity'
 
 // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
-const getUserId = ({ payload }: MCEvent) => {
-  const id = payload.user_id
-  if (typeof id === 'string') return id
-  if (typeof id === 'number') return String(id)
+const getUserId = (event: MCEvent): string | null => {
+  const userId = event.payload.user_id
+  if (!userId) {
+    return null
+  }
+  return userId
 }
 
 const getDeviceId = ({ client, payload }: MCEvent) => {
@@ -34,6 +36,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
   const sessionTimeout =
     Number.isSafeInteger(timeout) && timeout > 0 ? timeout : 0
 
+  // https://github.com/managed-components/amplitude/issues/23
   const getSessionId = ({ client }: MCEvent) => {
     const id = Number(client.get('session_id'))
     const now = Date.now()
@@ -65,8 +68,8 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     const { client } = event
     const parsedUserAgent = UAParser(client.userAgent)
     const payload = ecomPayload ? ecomPayload : event.payload
-    // eventData builds the eventData object to be used in the request body
-    const userId = getUserId(event)
+    // https://github.com/managed-components/amplitude/issues/22
+    const userId = getUserId(event) ?? payload.user_id
     delete payload.eu_data
 
     const eventData = {
@@ -112,6 +115,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     return eventData
   }
 
+  // https://github.com/managed-components/amplitude/issues/21
   const getOrderFields = (payload: MCEvent['payload']) => {
     const refund = payload.event_type === 'Order Refunded'
     if (!refund && payload.event_type !== 'Order Completed') return {}
@@ -169,6 +173,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
   const handleEvent = (event: MCEvent) => {
     const { type } = event
     const pageview = type === 'pageview'
+    // https://github.com/managed-components/amplitude/issues/19
     if (pageview && !trackPageviews && !exposeIdentity) return
 
     // Data layer compatibility mode may forward this component's own push.

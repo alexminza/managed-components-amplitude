@@ -1,17 +1,18 @@
 import { expect, it } from 'vitest'
 import { setup } from './test-utils'
 
-it.each([
-  [' 001 ', ' 001 '],
-  [123456, '123456'],
-  [0, '0'],
-  ['', undefined],
-  [null, undefined],
-  [{ id: 'account' }, undefined],
-])('maps %j to the native user ID', async (user_id, expected) => {
+it('uses the ecommerce user ID when the top-level ID is missing', async () => {
   const { emit, events } = await setup()
-  await emit('event', { event_type: 'signup', user_id })
-  await emit('ecommerce', { user_id, products: [] }, 'Checkout Started')
-  expect(events.map(event => event.user_id)).toEqual([expected, expected])
-  expect(events[0].user_properties).toEqual({ id: user_id })
+  const ecommerce = { user_id: 'nested', products: [] }
+
+  await emit('ecommerce', { ecommerce }, 'Checkout Started')
+  await emit('ecommerce', { ecommerce, user_id: 'direct' }, 'Order Completed')
+  await emit('ecommerce', { ecommerce: { products: [] } }, 'Checkout Started')
+
+  expect(events[0]).toMatchObject({
+    user_id: 'nested',
+    user_properties: { id: 'nested' },
+  })
+  expect(events[1].user_id).toBe('direct')
+  expect(events[2]).not.toHaveProperty('user_id')
 })

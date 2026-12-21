@@ -63,6 +63,39 @@ it('shares a new session without another pageview and ignores forwarded pushes',
   })
 })
 
+it('shares the renewed checkout session and records revenue only on completion', async () => {
+  const { emit, events, storage, window } = await setup({
+    trackPageviews: false,
+    exposeIdentity: true,
+    identityEventName: 'analytics_ready',
+    sessionTimeout: 30 * minute,
+  })
+  await emit('pageview')
+  const deviceId = storage.get('device_id')
+  const sessionId = start + 31 * minute
+  vi.setSystemTime(sessionId)
+  const ecommerce = { user_id: 'customer-1', total: 25, products: [] }
+  await emit('ecommerce', { ecommerce }, 'Checkout Started')
+  await emit('ecommerce', { ecommerce }, 'Order Completed')
+
+  expect(window.dataLayer).toEqual(
+    [start, sessionId].map(sessionId => ({
+      event: 'analytics_ready',
+      amplitude_identity: { deviceId, sessionId },
+    }))
+  )
+  const ids = {
+    device_id: deviceId,
+    session_id: sessionId,
+    user_id: 'customer-1',
+  }
+  expect(events).toMatchObject([
+    { ...ids, event_type: 'Checkout Started' },
+    { ...ids, event_type: 'Order Completed', revenue: 25 },
+  ])
+  expect(events[0]).not.toHaveProperty('revenue')
+})
+
 it.each([true, false])(
   'keeps device overrides event-specific with sharing=%s',
   async exposeIdentity => {

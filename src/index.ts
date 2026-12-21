@@ -1,35 +1,40 @@
 import { ComponentSettings, Manager, MCEvent } from '@managed-components/types'
+import { minIdLength, normalizeId } from './ids'
 import UAParser from 'ua-parser-js'
 import { shareIdentity } from './identity'
 
-// Get the user ID stored in the client, if it does not exist, then do not set it.
-const getUserId = (event: MCEvent): string | null => {
-  const userId = event.payload.user_id
-  if (!userId) {
-    return null
-  }
-  return userId
+const getUserId = ({ type, payload }: MCEvent, minimum: number) => {
+  const direct = normalizeId(payload.user_id, minimum)
+  if (direct || type !== 'ecommerce') return direct
+  return normalizeId(payload.ecommerce?.user_id, minimum)
 }
 
 const getDeviceId = (
   { client, payload }: MCEvent,
-  persistOverride: boolean
+  minimum: number,
+  exposeIdentity: boolean
 ) => {
   const stored = client.get('device_id')
-  const supplied = payload.device_id && String(payload.device_id)
-  const deviceId = supplied || stored || crypto.randomUUID()
-  if (deviceId !== stored && (!supplied || persistOverride)) {
+  const supplied = normalizeId(payload.device_id, minimum)
+  const deviceId =
+    supplied ??
+    normalizeId(stored, minimum) ??
+    crypto.randomUUID().padEnd(minimum, '0')
+  const changed = deviceId !== stored
+  if (changed && (!supplied || exposeIdentity)) {
     client.set('device_id', deviceId, { scope: 'infinite' })
   }
-  return deviceId
+  return { deviceId, changed }
 }
 
-// Get the Event ID stored in the client, add +1 to it, and set the new value in the client
-const getEventId = (event: MCEvent) => {
-  const { client } = event
-  let eventId = parseInt(client.get('event_id') as string) || 1
-  eventId++
-  client.set('event_id', eventId.toString(), { scope: 'infinite' })
+// HTTP V2 expects numeric event and session IDs, even though client storage uses strings.
+// https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
+const getEventId = ({ client }: MCEvent) => {
+  const previous = Number(client.get('event_id'))
+  const eventId =
+    Number.isSafeInteger(previous) && previous > 0 ? previous + 1 : 1
+  client.set('event_id', String(eventId), { scope: 'infinite' })
+  return eventId
 }
 
 export default async function (manager: Manager, settings: ComponentSettings) {
@@ -39,34 +44,37 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     Number.isSafeInteger(timeout) && timeout > 0 ? timeout : 0
 
   const getSessionId = ({ client }: MCEvent) => {
-    const id = client.get('session_id')
+    const id = Number(client.get('session_id'))
     const now = Date.now()
+    const lastActivity = sessionTimeout
+      ? Number(client.get('last_activity') ?? id)
+      : id
     if (sessionTimeout) {
-      const lastActivity = Number(client.get('last_activity') ?? id)
       client.set('last_activity', String(now), { scope: 'session' })
-      if (id && now - lastActivity <= sessionTimeout) return id
-    } else if (id) {
+    }
+    // https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions#how-sessions-work
+    if (
+      Number.isSafeInteger(id) &&
+      id > 0 &&
+      (!sessionTimeout || now - lastActivity <= sessionTimeout)
+    ) {
       return id
     }
-
-    const sessionId = String(now)
-    client.set('session_id', sessionId, { scope: 'session' })
-    return sessionId
+    client.set('session_id', String(now), { scope: 'session' })
+    return now
   }
 
   const getEventData = (
     event: MCEvent,
     pageview: boolean,
     deviceId: string,
-    sessionId: string,
+    sessionId: number,
     ecomPayload?: MCEvent['payload']
   ) => {
     const { client } = event
     const parsedUserAgent = UAParser(client.userAgent)
     const payload = ecomPayload ? ecomPayload : event.payload
-    // eventData builds the eventData object to be used in the request body
-    const userId = getUserId(event) || payload.user_id
-    if (ecomPayload && userId) ecomPayload.user_id = userId
+    const userId = getUserId(event, minIdLength(settings.min_id_length))
     delete payload.eu_data
 
     const eventData = {
@@ -80,7 +88,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       language: client.language,
       ip: client.ip,
       event_id: getEventId(event),
-      session_id: exposeIdentity ? Number(sessionId) : sessionId,
+      session_id: sessionId,
       os_name: parsedUserAgent.os.name,
       os_version: parsedUserAgent.os.version,
       device_manufacturer: parsedUserAgent.device.vendor,
@@ -89,17 +97,13 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       ...(payload.app_version && {
         app_version: payload.app_version,
       }),
-      ...(payload.insert_id && {
-        insert_id: payload.insert_id,
-      }),
-      ...getRevenue(event, ecomPayload),
-      ...(payload.productId && { productId: payload.productId }),
-      ...(payload.quantity && { quantity: payload.quantity }),
+      ...getTransactionFields(event, ecomPayload),
     }
 
     for (const [key, value] of Object.entries(payload)) {
       if (key.startsWith('user_')) {
-        eventData.user_properties[key.substring(5)] = value
+        eventData.user_properties[key.substring(5)] =
+          key === 'user_id' ? userId : value
       } else if (key.startsWith('groups_')) {
         eventData.groups[key.substring(7)] = value
       } else {
@@ -109,38 +113,68 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     return eventData
   }
 
-  const getRevenue = (event: MCEvent, ecommerce?: MCEvent['payload']) => {
-    if (!ecommerce) {
-      const { revenue, revenueType } = event.payload
-      return {
-        ...(revenue && { revenue }),
-        ...(revenueType && { revenueType }),
-      }
-    }
+  const getTransactionFields = (
+    event: MCEvent,
+    ecommerce?: MCEvent['payload']
+  ) => {
+    const payload = ecommerce ?? event.payload
+    const purchase = ecommerce && event.name === 'Order Completed'
+    const refund = ecommerce && event.name === 'Order Refunded'
 
-    const refund = event.name === 'Order Refunded'
-    if (!refund && event.name !== 'Order Completed') return {}
+    // Refunds may share an order ID with the purchase and other partial refunds.
+    // https://amplitude.com/docs/data/sources/instrument-checkout-funnel#order-completed
+    const insertId = payload.insert_id || (purchase && payload.order_id)
+    const id =
+      (typeof insertId === 'string' && insertId) ||
+      Number.isSafeInteger(insertId)
+        ? { insert_id: String(insertId) }
+        : {}
+    if (ecommerce && !purchase && !refund) return id
 
-    const amount = ecommerce.revenue ?? ecommerce.total ?? ecommerce.value
+    // HTTP V2 requires an amount with productId or revenueType. Sending price
+    // and quantity together would override the explicit revenue.
+    // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
+    const amount = ecommerce
+      ? payload.revenue ?? payload.total ?? payload.value
+      : payload.revenue
+    if (!Number.isFinite(amount)) return id
+
+    const revenueType = purchase
+      ? 'Purchase'
+      : refund
+      ? 'Refund'
+      : payload.revenueType
+    const currency =
+      typeof payload.currency === 'string' && payload.currency.toUpperCase()
+    const products: { product_id?: string; quantity?: number }[] =
+      ecommerce && Array.isArray(payload.products) ? payload.products : []
+    const productId = products.length
+      ? products
+          .map(product => product?.product_id)
+          .filter(Boolean)
+          .join()
+      : payload.productId
+    const quantities = products.map(product => product?.quantity)
+    const quantity =
+      payload.quantity ??
+      (quantities.length &&
+      quantities.every((units): units is number => Number.isSafeInteger(units))
+        ? quantities.reduce((sum, units) => sum + units, 0)
+        : undefined)
+
     return {
-      ...(amount != null && { revenue: refund ? -Math.abs(amount) : amount }),
-      revenueType: refund ? 'Refund' : 'Purchase',
+      ...id,
+      revenue: refund ? -Math.abs(amount) : amount,
+      ...(typeof revenueType === 'string' && revenueType && { revenueType }),
+      ...(currency && /^[A-Z]{3}$/.test(currency) && { currency }),
+      ...(typeof productId === 'string' && productId && { productId }),
+      ...(Number.isSafeInteger(quantity) && { quantity }),
     }
   }
 
   const ecomDataMap = ({ payload, name }: MCEvent) => {
     const { ecommerce, ...fields } = payload
-    const result = { ...fields, ...ecommerce, event_type: name }
-    const products: { product_id: string; quantity: number | string }[] =
-      result.products
-    if (Array.isArray(products) && products.length) {
-      result.productId = products.map(product => product.product_id).join()
-      result.quantity ??= products.reduce(
-        (sum, product) => sum + parseInt(String(product.quantity), 10),
-        0
-      )
-    }
-    return result
+    return { ...fields, ...ecommerce, event_type: name }
   }
 
   const exposeIdentity =
@@ -167,22 +201,26 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     }
 
     const previous =
-      exposeIdentity && !pageview && event.client.get('session_id')
-    const sessionId = getSessionId(event)
-    const deviceId = getDeviceId(event, exposeIdentity && pageview)
+      exposeIdentity && !pageview && Number(event.client.get('session_id'))
+    // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
+    let sessionId = Number(getSessionId(event))
+    if (!Number.isSafeInteger(sessionId) || sessionId <= 0) {
+      sessionId = Date.now()
+      event.client.set('session_id', String(sessionId), { scope: 'session' })
+    }
+    const { deviceId, changed } = getDeviceId(
+      event,
+      minIdLength(settings.min_id_length),
+      exposeIdentity
+    )
     if (!pageview || trackPageviews) {
       const isEUEndpoint = !!event.payload.eu_data
       const ecommerce = type === 'ecommerce' ? ecomDataMap(event) : undefined
       const data = getEventData(event, pageview, deviceId, sessionId, ecommerce)
       sendEvent(data, isEUEndpoint)
     }
-    if (exposeIdentity && (pageview || sessionId !== previous)) {
-      shareIdentity(
-        event.client,
-        identityEventName,
-        deviceId,
-        Number(sessionId)
-      )
+    if (exposeIdentity && (pageview || changed || sessionId !== previous)) {
+      shareIdentity(event.client, identityEventName, deviceId, sessionId)
     }
   }
 
@@ -195,8 +233,8 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     const requestBody = {
       api_key: settings.api_key,
       ...(settings.min_id_length && {
-        options: { min_id_length: settings.min_id_length },
-      }), //if user configured a min_id_length in the options, include the options object
+        options: { min_id_length: minIdLength(settings.min_id_length) },
+      }),
       events: [eventData],
     }
 

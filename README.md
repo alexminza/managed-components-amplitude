@@ -18,7 +18,7 @@ This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.de
 
 #### Share Device and Session IDs `boolean` _optional_
 
-`dataLayerIdentity` Share the [Amplitude device and session IDs](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions) from the pageview with other tags through the data layer. Off by default. Requires the Pageviews action and [permission to run scripts in the browser](https://managedcomponents.dev/specs/manifest/permissions/).
+`dataLayerIdentity` Share the [Amplitude device and session IDs](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions) from the pageview with other tags through the data layer. When configured, the timeout is included as `amplitude_identity.sessionTimeout` in milliseconds. Off by default. Requires the Pageviews action and [permission to run scripts in the browser](https://managedcomponents.dev/specs/manifest/permissions/).
 
 #### Data Layer Event Name `string` _optional_
 

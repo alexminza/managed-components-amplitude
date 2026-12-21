@@ -12,14 +12,21 @@ it.each([{}, { dataLayerIdentity: false }])(
 )
 
 it('shares the IDs on every pageview even when they are unchanged', async () => {
-  const { emit, events, window } = await setup({ dataLayerIdentity: true })
+  const { emit, events, window } = await setup({
+    dataLayerIdentity: true,
+    sessionTimeout: '300000',
+  })
   await emit('pageview')
   expect(events).toHaveLength(1)
   expect(events[0].device_id).toBeTruthy()
   expect(Number(events[0].session_id)).toBe(start)
   const message = {
     event: 'amplitude_identity_ready',
-    amplitude_identity: { deviceId: events[0].device_id, sessionId: start },
+    amplitude_identity: {
+      deviceId: events[0].device_id,
+      sessionId: start,
+      sessionTimeout: 5 * minute,
+    },
   }
   expect(window.dataLayer).toEqual([message])
   await emit('pageview')
@@ -90,7 +97,7 @@ it('shares the renewed session on the next pageview and records only completed s
   expect(window.dataLayer).toEqual(
     [start, sessionId].map(sessionId => ({
       event: 'analytics_ready',
-      amplitude_identity: { deviceId, sessionId },
+      amplitude_identity: { deviceId, sessionId, sessionTimeout: 30 * minute },
     }))
   )
   const ids = {

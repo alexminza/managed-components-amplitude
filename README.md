@@ -35,9 +35,9 @@ For example, with `identityEventName` set to `analytics_ready`, the browser rece
 }
 ```
 
-Initialize the [Browser SDK](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions) once with the first pair. Repeated pageviews with the same pair on the same document are suppressed. For a new session on the same device, the message includes `amplitude_identity.sessionChanged: true`. Use `setSessionId` for that change.
+Initialize the [Browser SDK](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions) once. When the pair changes, compare both IDs and use `setDeviceId` and `setSessionId` for the values that changed. Repeated pairs on the same document are suppressed.
 
-With sharing enabled, a supplied `device_id` becomes the stored ID on any supported event. Use `setDeviceId` when it changes. Without sharing, an override applies only to its event. The component preserves string IDs and generates a UUID only when both the supplied and stored ID are absent. [Amplitude validates IDs](https://amplitude.com/docs/apis/analytics/http-v2#device-ids-and-user-ids-minimum-length).
+A supplied `device_id` applies only to its event. Pageviews share the ID they use. A session that starts on another event shares the stored device ID.
 
 The handoff requires a browser that processes the response. HTTP API callers must handle returned client state themselves.
 
@@ -45,9 +45,9 @@ The handoff requires a browser that processes the response. HTTP API callers mus
 
 `eu_data` For EU data residency, the project must first be set up inside [Amplitude EU](https://analytics.eu.amplitude.com/signup). Toggle on this field to change the standard endpoint with the EU residency endpoint: `https://api.eu.amplitude.com/2/httpapi`.
 
-#### Minimum ID length `integer` _optional_
+#### Minimun Id Length `Integer`, _optional_
 
-`min_id_length` overrides the [HTTP V2 minimum for user and device IDs](https://amplitude.com/docs/apis/analytics/http-v2#device-ids-and-user-ids-minimum-length). The default is five characters. Use the same minimum in any Browser SDK that shares these IDs.
+`min_id_length` Use this field to override the Device IDs and User IDs minimum length. For more information, see Amplitude's docs for [Options](https://www.docs.developers.amplitude.com/analytics/apis/http-v2-api/#options).
 
 #### Session inactivity timeout `integer` _optional_
 
@@ -55,7 +55,7 @@ The handoff requires a browser that processes the response. HTTP API callers mus
 
 With a timeout, each pageview, custom event or ecommerce event handled by the component refreshes the last activity time. The first event after a gap longer than the limit starts a new session on the same device. At the exact limit the session continues. If no activity time exists yet, the session start is used. Activity visible only to a browser SDK cannot refresh this timer.
 
-The component sends [HTTP V2 numeric identifiers](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys). `session_id` is the session start in Unix milliseconds. `event_id` is a client counter that starts at 1 and continues across sessions while stored.
+[HTTP V2 `session_id`](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) is the session start in Unix milliseconds.
 
 ## Fields Description
 
@@ -87,19 +87,19 @@ Amplitude distinguishes between Event Properties, User Properties, and Group Pro
 
 ##### User ID `string` _optional_
 
-Supply `user_id` on the event payload for known users. The component sends it as a string in [HTTP V2 `user_id`](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) and `user_properties.id`. It preserves string values and leaves ID validation to Amplitude. It omits both fields if the ID is absent or null.
+Supply a top-level `user_id` for known users. The component preserves strings and sends numeric IDs as strings in [HTTP V2 `user_id`](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys).
 
 ---
 
 ## Ecommerce
 
-Only `Order Completed` and `Order Refunded` with a numeric amount report revenue. Funnel events such as `Checkout Started` and orders without an amount keep their amounts and products in `event_properties`. The component sends [HTTP V2 revenue fields](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) together so a product ID or revenue type never appears on its own.
+For ecommerce, only `Order Completed` and `Order Refunded` with a numeric amount report revenue. Funnel events such as `Checkout Started` and orders without an amount keep their amounts and products in `event_properties`. The component sends [HTTP V2 revenue fields](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) together so a product ID or revenue type never appears on its own.
 
 The component prefers `revenue`, including zero. [Zaraz](https://developers.cloudflare.com/zaraz/web-api/ecommerce/#list-of-supported-parameters) and [Segment Ecommerce V2](https://www.twilio.com/docs/segment/connections/spec/ecommerce/v2#order-completed) define it as revenue excluding shipping and tax. If omitted, the component falls back to `total` (which can include shipping and tax), then `value`. The original fields stay in `event_properties`. Supply the actual amount refunded for a partial refund. Refunds use negative revenue.
 
 Use a three-letter ISO 4217 currency code. The component uppercases it, joins product IDs and sums whole quantities unless an explicit quantity is supplied. Product prices stay in `event_properties` so they cannot override the order amount.
 
-Following [Amplitude's checkout guide](https://amplitude.com/docs/data/sources/instrument-checkout-funnel#order-completed), a completed order uses `order_id` as `insert_id` unless you provide one. Give each refund its own `insert_id` so partial refunds on the same order remain distinct.
+Following [Amplitude's checkout guide](https://amplitude.com/docs/data/sources/instrument-checkout-funnel#order-completed), a completed order with a valid amount uses its string `order_id` as `insert_id` unless you provide one. Give each refund its own `insert_id` so partial refunds on the same order remain distinct.
 
 For example, this WebCM call reports a purchase of 25 USD.
 

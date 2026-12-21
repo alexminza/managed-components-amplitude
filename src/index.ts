@@ -3,30 +3,29 @@ import UAParser from 'ua-parser-js'
 import { shareIdentity } from './identity'
 
 // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
-const getUserId = ({ payload }: MCEvent) =>
-  payload.user_id == null ? undefined : String(payload.user_id)
-
-const getDeviceId = ({ client, payload }: MCEvent, exposeIdentity: boolean) => {
-  const stored = client.get('device_id')
-  const supplied = payload.device_id != null
-  const deviceId = supplied
-    ? String(payload.device_id)
-    : stored ?? crypto.randomUUID()
-  const changed = deviceId !== stored
-  if (changed && (!supplied || exposeIdentity)) {
-    client.set('device_id', deviceId, { scope: 'infinite' })
-  }
-  return { deviceId, changed }
+const getUserId = ({ payload }: MCEvent) => {
+  const id = payload.user_id
+  if (typeof id === 'string') return id
+  if (typeof id === 'number') return String(id)
 }
 
-// HTTP V2 expects numeric event and session IDs, even though client storage uses strings.
-// https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
-const getEventId = ({ client }: MCEvent) => {
-  const previous = Number(client.get('event_id'))
-  const eventId =
-    Number.isSafeInteger(previous) && previous > 0 ? previous + 1 : 1
-  client.set('event_id', String(eventId), { scope: 'infinite' })
-  return eventId
+const getDeviceId = ({ client, payload }: MCEvent) => {
+  const id = payload.device_id
+  if (typeof id === 'string' && id) return id
+  if (typeof id === 'number') return String(id)
+  const stored = client.get('device_id')
+  if (stored) return stored
+  const deviceId = crypto.randomUUID()
+  client.set('device_id', deviceId, { scope: 'infinite' })
+  return deviceId
+}
+
+// Get the Event ID stored in the client, add +1 to it, and set the new value in the client
+const getEventId = (event: MCEvent) => {
+  const { client } = event
+  let eventId = parseInt(client.get('event_id') as string) || 1
+  eventId++
+  client.set('event_id', eventId.toString(), { scope: 'infinite' })
 }
 
 export default async function (manager: Manager, settings: ComponentSettings) {
@@ -50,10 +49,10 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       id > 0 &&
       (!sessionTimeout || now - lastActivity <= sessionTimeout)
     ) {
-      return id
+      return { sessionId: id, changed: false }
     }
     client.set('session_id', String(now), { scope: 'session' })
-    return now
+    return { sessionId: now, changed: true }
   }
 
   const getEventData = (
@@ -66,12 +65,15 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     const { client } = event
     const parsedUserAgent = UAParser(client.userAgent)
     const payload = ecomPayload ? ecomPayload : event.payload
+    // eventData builds the eventData object to be used in the request body
     const userId = getUserId(event)
     delete payload.eu_data
 
     const eventData = {
       event_type: pageview ? 'pageview' : payload.event_type,
-      user_id: userId,
+      ...(userId && {
+        user_id: userId,
+      }),
       event_properties: { url: client.url },
       user_properties: {},
       groups: {},
@@ -87,13 +89,20 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       ...(payload.app_version && {
         app_version: payload.app_version,
       }),
-      ...getTransactionFields(event, ecomPayload),
+      ...(ecomPayload
+        ? getOrderFields(payload)
+        : {
+            ...(payload.revenue && { revenue: payload.revenue }),
+            ...(payload.revenueType && { revenueType: payload.revenueType }),
+            ...(payload.productId && { productId: payload.productId }),
+            ...(payload.quantity && { quantity: payload.quantity }),
+          }),
+      ...(payload.insert_id && { insert_id: payload.insert_id }),
     }
 
     for (const [key, value] of Object.entries(payload)) {
       if (key.startsWith('user_')) {
-        eventData.user_properties[key.substring(5)] =
-          key === 'user_id' ? userId : value
+        eventData.user_properties[key.substring(5)] = value
       } else if (key.startsWith('groups_')) {
         eventData.groups[key.substring(7)] = value
       } else {
@@ -103,62 +112,42 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     return eventData
   }
 
-  const getTransactionFields = (
-    event: MCEvent,
-    ecommerce?: MCEvent['payload']
-  ) => {
-    const payload = ecommerce ?? event.payload
-    const purchase = ecommerce && event.name === 'Order Completed'
-    const refund = ecommerce && event.name === 'Order Refunded'
+  const getOrderFields = (payload: MCEvent['payload']) => {
+    const refund = payload.event_type === 'Order Refunded'
+    if (!refund && payload.event_type !== 'Order Completed') return {}
 
-    // Refunds may share an order ID with the purchase and other partial refunds.
-    // https://amplitude.com/docs/data/sources/instrument-checkout-funnel#order-completed
-    const insertId = payload.insert_id || (purchase && payload.order_id)
-    const id =
-      (typeof insertId === 'string' && insertId) ||
-      Number.isSafeInteger(insertId)
-        ? { insert_id: String(insertId) }
-        : {}
-    if (ecommerce && !purchase && !refund) return id
-
-    // HTTP V2 requires an amount with productId or revenueType. Sending price
-    // and quantity together would override the explicit revenue.
+    // HTTP V2 requires an amount with productId or revenueType.
     // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
-    const amount = ecommerce
-      ? payload.revenue ?? payload.total ?? payload.value
-      : payload.revenue
-    if (!Number.isFinite(amount)) return id
+    const amount = payload.revenue ?? payload.total ?? payload.value
+    if (!Number.isFinite(amount)) return {}
 
-    const revenueType = purchase
-      ? 'Purchase'
-      : refund
-      ? 'Refund'
-      : payload.revenueType
-    const currency =
-      typeof payload.currency === 'string' && payload.currency.toUpperCase()
-    const products: { product_id?: string; quantity?: number }[] =
-      ecommerce && Array.isArray(payload.products) ? payload.products : []
-    const productId = products.length
-      ? products
-          .map(product => product?.product_id)
-          .filter(Boolean)
-          .join()
-      : payload.productId
-    const quantities = products.map(product => product?.quantity)
-    const quantity =
-      payload.quantity ??
-      (quantities.length &&
-      quantities.every((units): units is number => Number.isSafeInteger(units))
-        ? quantities.reduce((sum, units) => sum + units, 0)
-        : undefined)
+    const { products, currency, order_id } = payload
+    let { productId, quantity } = payload
+    if (Array.isArray(products) && products.length) {
+      productId = products
+        .map(p => p?.product_id)
+        .filter(Boolean)
+        .join()
+      if (
+        quantity == null &&
+        products.every(p => Number.isSafeInteger(p?.quantity))
+      ) {
+        quantity = products.reduce((sum, p) => sum + p.quantity, 0)
+      }
+    }
 
     return {
-      ...id,
       revenue: refund ? -Math.abs(amount) : amount,
-      ...(typeof revenueType === 'string' && revenueType && { revenueType }),
-      ...(currency && /^[A-Z]{3}$/.test(currency) && { currency }),
+      revenueType: refund ? 'Refund' : 'Purchase',
+      ...(typeof currency === 'string' &&
+        /^[a-z]{3}$/i.test(currency) && { currency: currency.toUpperCase() }),
       ...(typeof productId === 'string' && productId && { productId }),
       ...(Number.isSafeInteger(quantity) && { quantity }),
+      // Reserve the order ID for the sale. Refunds need distinct IDs.
+      // https://amplitude.com/docs/data/sources/instrument-checkout-funnel#order-completed
+      ...(!refund &&
+        typeof order_id === 'string' &&
+        order_id && { insert_id: order_id }),
     }
   }
 
@@ -177,7 +166,8 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       ? name.trim()
       : 'amplitude_identity_ready'
 
-  const handleEvent = (type: string, event: MCEvent) => {
+  const handleEvent = (event: MCEvent) => {
+    const { type } = event
     const pageview = type === 'pageview'
     if (pageview && !trackPageviews && !exposeIdentity) return
 
@@ -190,37 +180,33 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       return
     }
 
-    const previous =
-      exposeIdentity && !pageview && Number(event.client.get('session_id'))
-    // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
-    let sessionId = Number(getSessionId(event))
-    if (!Number.isSafeInteger(sessionId) || sessionId <= 0) {
-      sessionId = Date.now()
-      event.client.set('session_id', String(sessionId), { scope: 'session' })
-    }
-    const { deviceId, changed } = getDeviceId(event, exposeIdentity)
+    const { sessionId, changed } = getSessionId(event)
+    const deviceId = getDeviceId(event)
     if (!pageview || trackPageviews) {
       const isEUEndpoint = !!event.payload.eu_data
       const ecommerce = type === 'ecommerce' ? ecomDataMap(event) : undefined
       const data = getEventData(event, pageview, deviceId, sessionId, ecommerce)
       sendEvent(data, isEUEndpoint)
     }
-    if (exposeIdentity && (pageview || changed || sessionId !== previous)) {
-      shareIdentity(event.client, identityEventName, deviceId, sessionId)
+    if (exposeIdentity && (pageview || changed)) {
+      // A one-event override must not change the browser device on session rollover.
+      const browserId = pageview ? deviceId : event.client.get('device_id')
+      if (browserId)
+        shareIdentity(event.client, identityEventName, browserId, sessionId)
     }
   }
 
   for (const type of ['pageview', 'event', 'ecommerce']) {
-    manager.addEventListener(type, event => handleEvent(type, event))
+    manager.addEventListener(type, handleEvent)
   }
 
   // sendEvent function is the main functions to send a server side request
   const sendEvent = async (eventData: any, isEUEndpoint: boolean) => {
     const requestBody = {
       api_key: settings.api_key,
-      ...(settings.min_id_length != null && {
-        options: { min_id_length: Number(settings.min_id_length) },
-      }),
+      ...(settings.min_id_length && {
+        options: { min_id_length: settings.min_id_length },
+      }), //if user configured a min_id_length in the options, include the options object
       events: [eventData],
     }
 

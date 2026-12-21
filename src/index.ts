@@ -47,6 +47,10 @@ const getEventId = (event: MCEvent) => {
 export default async function (manager: Manager, settings: ComponentSettings) {
   const sessionTimeout = parseInt(settings.sessionTimeout, 10)
 
+  // https://github.com/managed-components/amplitude/issues/21
+  const isOrder = (name?: string) =>
+    name === 'Order Completed' || name === 'Order Refunded'
+
   const getEventData = (
     event: MCEvent,
     pageview: boolean,
@@ -60,6 +64,8 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     const userId = getUserId(event) ?? payload.user_id
     delete payload.eu_data
 
+    const includeRevenue =
+      !ecomPayload || (isOrder(event.name) && Number.isFinite(payload.revenue))
     const eventData = {
       event_type: pageview ? 'pageview' : payload.event_type,
       ...(userId && {
@@ -83,8 +89,8 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       ...(payload.insert_id && {
         insert_id: payload.insert_id,
       }),
-      ...(!ecomPayload && {
-        ...(payload.revenue && { revenue: payload.revenue }),
+      ...(includeRevenue && {
+        ...((ecomPayload || payload.revenue) && { revenue: payload.revenue }),
         ...(payload.revenueType && { revenueType: payload.revenueType }),
         ...(payload.productId && { productId: payload.productId }),
         ...(payload.quantity && { quantity: payload.quantity }),
@@ -111,6 +117,8 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     payload = { ...payload, ...payload.ecommerce }
     delete payload.ecommerce
     payload.event_type = name
+    if (!isOrder(name)) return payload
+
     if (payload.products?.length) {
       payload.productId = payload.products
         .map((product: any) => product.product_id)
@@ -119,6 +127,12 @@ export default async function (manager: Manager, settings: ComponentSettings) {
         (sum: any, product: any) => sum + parseInt(product.quantity, 10),
         0
       )
+    }
+    const revenue = payload.revenue ?? payload.total ?? payload.value
+    if (Number.isFinite(revenue)) {
+      const refund = name === 'Order Refunded'
+      payload.revenue = refund ? -Math.abs(revenue) : revenue
+      payload.revenueType = refund ? 'Refund' : 'Purchase'
     }
     return payload
   }
@@ -156,19 +170,6 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     const isEUEndpoint = !!event.payload.eu_data
     const ecomPayload = ecomDataMap(event)
     const eventData = getEventData(event, false, ecomPayload)
-
-    // https://github.com/managed-components/amplitude/issues/21
-    const refund = event.name === 'Order Refunded'
-    const order = refund || event.name === 'Order Completed'
-    const revenue =
-      ecomPayload.revenue ?? ecomPayload.total ?? ecomPayload.value
-    if (order && Number.isFinite(revenue)) {
-      eventData.revenue = refund ? -Math.abs(revenue) : revenue
-      eventData.revenueType = refund ? 'Refund' : 'Purchase'
-      if (ecomPayload.productId) eventData.productId = ecomPayload.productId
-      if (ecomPayload.quantity) eventData.quantity = ecomPayload.quantity
-    }
-
     sendEvent(eventData, isEUEndpoint)
   })
 

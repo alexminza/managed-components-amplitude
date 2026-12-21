@@ -38,6 +38,7 @@ it('shares a returning device and its new session under the configured name', as
   const { emit, storage, window } = await setup({
     dataLayerIdentity: true,
     dataLayerEventName: 'analytics_ready',
+    sessionTimeout: -1,
   })
   storage.set('device_id', 'returning-device')
   await emit('pageview')
@@ -88,6 +89,7 @@ it('shares the renewed session on the next pageview and records only completed s
   const deviceId = storage.get('device_id')
   const sessionId = start + 31 * minute
   vi.setSystemTime(sessionId)
+  storage.delete('session_id')
   const ecommerce = { user_id: 'customer-1', total: 25, products: [] }
   await emit('ecommerce', { ecommerce }, 'Checkout Started')
   await emit('ecommerce', { ecommerce }, 'Order Completed')

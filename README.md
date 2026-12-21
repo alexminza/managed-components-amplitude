@@ -6,7 +6,7 @@
 
 ## General Information
 
-This Managed Component sends events through [Amplitude HTTP V2](https://amplitude.com/docs/apis/analytics/http-v2). It stores a device ID and a session start timestamp in client storage. Applications can supply a user ID for known users.
+This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.developers.amplitude.com/analytics/apis/http-v2-api-quickstart/). It employs the Fetch API to send server-side requests to Amplitude’s endpoint. The MC assigns a User ID (UUID), Session ID (timestamp at the beginning of a session), and Event ID (counter) to every visitor. It uses the KV storage to save these.
 
 ---
 
@@ -74,10 +74,6 @@ Amplitude distinguishes between Event Properties, User Properties, and Group Pro
 
 `groups` To send the `groups` property, name your fields/event parameters with the prefix `“groups_”`. For example, in WebCM: `webcm.track('event', {name: 'signup', groups_company: 'My Company Name'})`. Since in WebCM all of the event properties are automatically directed to the tool (without the need for mapping configuration), the following code should end up adding `groups_company` to `groups`. It will omit the prefix from the property name, so it will send `company` as the key and `My Company` as the value.
 
-##### Device ID `string` _optional_
-
-`device_id` overrides the stored device ID for this event only. Without an override, the component reuses the stored ID or generates and stores a UUID.
-
 ##### User ID `string` _optional_
 
 `user_id` identifies a known user in [Amplitude HTTP V2](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys). For ecommerce events, the component uses the ID from the ecommerce payload when the top-level ID is missing.
@@ -86,13 +82,20 @@ Amplitude distinguishes between Event Properties, User Properties, and Group Pro
 
 ## Ecommerce
 
-For ecommerce, only `Order Completed` and `Order Refunded` with a numeric amount report revenue. Funnel events such as `Checkout Started` and orders without an amount keep their amounts and products in `event_properties`. The component sends [HTTP V2 revenue fields](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) together so a product ID or revenue type never appears on its own.
+Amplitude allows sending the following types of ecommerce properties: `price`, `quantity`, `productId`, `revenue` and `revenueType`. You can see their definitions [here](https://www.docs.developers.amplitude.com/analytics/apis/http-v2-api/#keys-for-the-event-argument). In this implementation we do not use the `price` property.
 
-The component prefers `revenue`, including zero. [Zaraz](https://developers.cloudflare.com/zaraz/web-api/ecommerce/#list-of-supported-parameters) and [Segment Ecommerce V2](https://www.twilio.com/docs/segment/connections/spec/ecommerce/v2#order-completed) define it as revenue excluding shipping and tax. If omitted, the component falls back to `total` (which can include shipping and tax), then `value`. The original fields stay in `event_properties`. Supply the actual amount refunded for a partial refund. Refunds use negative revenue.
+This MC reports revenue only for the following ecommerce events with a numeric amount.
 
-Use a three-letter ISO 4217 currency code. The component uppercases it, joins product IDs and sums whole quantities unless an explicit quantity is supplied. Product prices stay in `event_properties` so they cannot override the order amount.
+1. Order Completed
+2. Order Refunded
 
-For example, this WebCM call reports a purchase of 25 USD.
+Set `name` to the exact event name. Refunds report negative revenue. Other events, such as `Checkout Started`, keep amounts in `event_properties` without reporting revenue.
+
+1. The MC uses `revenue` (including zero), then `total`, then `value`. [Zaraz](https://developers.cloudflare.com/zaraz/web-api/ecommerce/#list-of-supported-parameters) and [Segment](https://www.twilio.com/docs/segment/connections/spec/ecommerce/v2#order-completed) define `revenue` excluding shipping and tax.
+2. `products` - an array of products and their details
+3. `currency` - a three-letter currency code, sent in uppercase
+
+So for example, in WebCM the following snippet:
 
 ```javascript
 webcm.track('ecommerce', {
@@ -102,7 +105,6 @@ webcm.track('ecommerce', {
   revenue: 25.0,
   shipping: 3,
   tax: 2,
-  discount: 5,
   coupon: 'winter-sale',
   currency: 'USD',
   products: [
@@ -126,18 +128,14 @@ webcm.track('ecommerce', {
 })
 ```
 
-The resulting HTTP V2 event includes the following top-level fields.
+The resulting [HTTP V2 event](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) includes these top-level fields.
 
-```json
-{
-  "insert_id": "1234",
-  "productId": "1111product,2222product",
-  "quantity": 4,
-  "revenue": 25,
-  "revenueType": "Purchase",
-  "currency": "USD"
-}
-```
+- `insert_id`: `1234`
+- `productId`: `1111product,2222product`
+- `quantity`: `4`
+- `revenue`: `25.0`
+- `revenueType`: `Purchase`
+- `currency`: `USD`
 
 ---
 
@@ -154,4 +152,4 @@ Keep a `pageview` action on the first page load and apply the same consent rules
 
 Pageviews share the device ID they use. If another event starts a new session, the component shares the stored device ID when available. Repeated pairs on the same document are suppressed.
 
-Initialize the [Browser SDK](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions) once. When the pair changes, compare both IDs and call `setDeviceId` or `setSessionId` for each changed value. HTTP API callers must handle returned client state themselves.
+Initialize the [Browser SDK](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions) once. When the pair changes, compare both IDs and call `setDeviceId` or `setSessionId` for each changed value.

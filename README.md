@@ -18,7 +18,7 @@ This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.de
 
 #### Expose Identity `boolean` _optional_
 
-`exposeIdentity` pushes the device and session IDs to `window.dataLayer` in the same response. Defaults to `false`. Requires the optional [`execute_unsafe_scripts` permission](https://managedcomponents.dev/specs/manifest/permissions/). Server-side delivery continues if permission is denied.
+`exposeIdentity` pushes `amplitude_identity.deviceId` and `amplitude_identity.sessionId` to `window.dataLayer` on pageview and when a new session starts. Use these IDs to initialize the [Browser SDK](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions). Repeated pairs on the same page are suppressed. Defaults to `false`. Requires the optional [`execute_unsafe_scripts` permission](https://managedcomponents.dev/specs/manifest/permissions/). Server-side delivery continues if permission is denied.
 
 #### Identity Event Name `string` _optional_
 
@@ -26,7 +26,7 @@ This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.de
 
 #### Track Pageviews `boolean` _optional_
 
-`trackPageviews` sends pageviews to Amplitude by default (`true`). Set it to `false` with `exposeIdentity` enabled to share the IDs without sending a pageview.
+`trackPageviews` sends pageviews to Amplitude by default (`true`). To share IDs without sending a pageview, keep the `pageview` action enabled, set `trackPageviews` to `false` and enable `exposeIdentity`.
 
 #### EU Data Residency `boolean` _optional_
 
@@ -36,11 +36,9 @@ This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.de
 
 `min_id_length` Use this field to override the Device IDs and User IDs minimum length. For more information, see Amplitude's docs for [Options](https://www.docs.developers.amplitude.com/analytics/apis/http-v2-api/#options).
 
-#### Session Timeout `Integer` _optional_
+#### Session Timeout `Integer`, _optional_
 
-`sessionTimeout` sets the inactivity limit in milliseconds. Use `1800000` to match the [Amplitude Browser SDK default](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions). If omitted, non-positive or invalid, the session lasts until client storage clears it.
-
-Each pageview, custom event or ecommerce event the component processes refreshes the activity time when the timeout is enabled. A gap longer than the timeout starts a new session on the same device. The [HTTP V2 session ID](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) is the session start in Unix milliseconds.
+`sessionTimeout` sets the inactivity limit in milliseconds. Use `1800000` to match the [Amplitude Browser SDK default](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions). The first event after the limit is exceeded starts a new [session](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) on the same device. If omitted, non-positive or invalid, the session lasts until client storage clears it.
 
 ## Fields Description
 
@@ -138,18 +136,3 @@ The resulting [HTTP V2 event](https://amplitude.com/docs/apis/analytics/http-v2#
 - `currency`: `USD`
 
 ---
-
-## Browser Identity Sharing
-
-Keep a `pageview` action on the first page load and apply the same consent rules as for other analytics actions. With `exposeIdentity` enabled, the browser receives a message like this one.
-
-```json
-{
-  "event": "amplitude_identity_ready",
-  "amplitude_identity": { "deviceId": "example-device", "sessionId": 1700000000000 }
-}
-```
-
-Pageviews share the device ID they use. If another event starts a new session, the component shares the stored device ID when available. Repeated pairs on the same document are suppressed.
-
-Initialize the [Browser SDK](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions) once. When the pair changes, compare both IDs and call `setDeviceId` or `setSessionId` for each changed value.

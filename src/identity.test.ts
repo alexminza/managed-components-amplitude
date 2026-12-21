@@ -38,7 +38,6 @@ it('shares a returning device and its new session under the configured name', as
   const { emit, storage, window } = await setup({
     dataLayerIdentity: true,
     dataLayerEventName: 'analytics_ready',
-    sessionTimeout: -1,
   })
   storage.set('device_id', 'returning-device')
   await emit('pageview')

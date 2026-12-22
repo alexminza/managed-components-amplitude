@@ -86,7 +86,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       ...(payload.insert_id && {
         insert_id: payload.insert_id,
       }),
-      revenue: ecomPayload ? revenue : revenue || undefined,
+      revenue,
       ...(revenueType && { revenueType }),
       ...(productId && { productId }),
       ...(quantity && { quantity }),

@@ -25,7 +25,8 @@ const getDeviceId = (event: MCEvent) => {
 // https://github.com/managed-components/amplitude/issues/23
 const getSessionId = (event: MCEvent, sessionTimeout: number) => {
   const { client } = event
-  const sessionId = client.get('session_id') || Date.now().toString()
+  const storedSessionId = client.get('session_id')
+  const sessionId = storedSessionId || Date.now().toString()
 
   // https://managedcomponents.dev/specs/client/set/
   client.set(
@@ -33,7 +34,7 @@ const getSessionId = (event: MCEvent, sessionTimeout: number) => {
     sessionId,
     sessionTimeout > 0 ? { expiry: sessionTimeout } : { scope: 'session' }
   )
-  return Number(sessionId)
+  return { sessionId: Number(sessionId), isNewSession: !storedSessionId }
 }
 
 // Get the Event ID stored in the client, add +1 to it, and set the new value in the client
@@ -66,6 +67,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       (payload.revenue != null &&
         (event.name === 'Order Completed' || event.name === 'Order Refunded'))
 
+    const { sessionId, isNewSession } = getSessionId(event, sessionTimeout)
     const eventData = {
       event_type: pageview ? 'pageview' : payload.event_type,
       ...(userId && {
@@ -77,7 +79,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       language: client.language,
       ip: client.ip,
       event_id: getEventId(event),
-      session_id: getSessionId(event, sessionTimeout),
+      session_id: sessionId,
       os_name: parsedUserAgent.os.name,
       os_version: parsedUserAgent.os.version,
       device_manufacturer: parsedUserAgent.device.vendor,
@@ -103,6 +105,23 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       } else {
         eventData.event_properties[key] = value
       }
+    }
+
+    // https://github.com/managed-components/amplitude/issues/20
+    if (settings.dataLayerIdentity && (pageview || isNewSession)) {
+      const message = JSON.stringify({
+        event: settings.dataLayerEventName || 'amplitude_identity',
+        amplitude_identity: {
+          deviceId: eventData.device_id,
+          sessionId,
+          ...(sessionTimeout > 0 && { sessionTimeout }),
+        },
+      })
+
+      client.execute(`
+        window.dataLayer = window.dataLayer || [];
+        window.dataLayer.push(${message});
+      `)
     }
     return eventData
   }
@@ -134,23 +153,6 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     const isEUEndpoint = !!event.payload.eu_data
     const eventData = getEventData(event, true)
     sendEvent(eventData, isEUEndpoint)
-
-    // https://github.com/managed-components/amplitude/issues/20
-    if (settings.dataLayerIdentity) {
-      const message = JSON.stringify({
-        event: settings.dataLayerEventName || 'amplitude_identity_ready',
-        amplitude_identity: {
-          deviceId: eventData.device_id,
-          sessionId: eventData.session_id,
-          ...(sessionTimeout > 0 && { sessionTimeout }),
-        },
-      })
-
-      event.client.execute(`
-        window.dataLayer = window.dataLayer || [];
-        window.dataLayer.push(${message});
-      `)
-    }
   })
 
   manager.addEventListener('event', async event => {

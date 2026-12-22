@@ -21,7 +21,7 @@ it('shares the IDs on every pageview even when they are unchanged', async () => 
   expect(events[0].device_id).toBeTruthy()
   expect(Number(events[0].session_id)).toBe(start)
   const message = {
-    event: 'amplitude_identity_ready',
+    event: 'amplitude_identity',
     amplitude_identity: {
       deviceId: events[0].device_id,
       sessionId: start,
@@ -49,15 +49,23 @@ it('shares a returning device and its new session under the configured name', as
   ])
 })
 
-it('sends regular and ecommerce events without sharing IDs', async () => {
+it('shares IDs once when a regular event starts a session', async () => {
   const { emit, events, window } = await setup({ dataLayerIdentity: true })
-  await emit('event', { event_type: 'amplitude_identity_ready' })
+  await emit('event', { event_type: 'signup' })
+  expect(window.dataLayer).toEqual([
+    {
+      event: 'amplitude_identity',
+      amplitude_identity: { deviceId: events[0].device_id, sessionId: start },
+    },
+  ])
+  await emit('event', { event_type: 'amplitude_identity' })
   await emit('ecommerce', { products: [] }, 'Checkout Started')
   expect(events.map(event => event.event_type)).toEqual([
-    'amplitude_identity_ready',
+    'signup',
+    'amplitude_identity',
     'Checkout Started',
   ])
-  expect(window.dataLayer).toHaveLength(0)
+  expect(window.dataLayer).toHaveLength(1)
 })
 
 it('shares a pageview device override without storing it', async () => {
@@ -78,7 +86,7 @@ it('preserves native delivery when script permission is denied', async () => {
   expect(events).toHaveLength(1)
 })
 
-it('shares the renewed session on the next pageview and records only completed sales', async () => {
+it('shares the renewed session at checkout and records only completed sales', async () => {
   const { emit, events, storage, window } = await setup({
     dataLayerIdentity: true,
     dataLayerEventName: 'analytics_ready',
@@ -91,12 +99,13 @@ it('shares the renewed session on the next pageview and records only completed s
   storage.delete('session_id')
   const ecommerce = { user_id: 'customer-1', total: 25, products: [] }
   await emit('ecommerce', { ecommerce }, 'Checkout Started')
+  expect(window.dataLayer).toHaveLength(2)
   await emit('ecommerce', { ecommerce }, 'Order Completed')
-  expect(window.dataLayer).toHaveLength(1)
+  expect(window.dataLayer).toHaveLength(2)
   await emit('pageview')
 
   expect(window.dataLayer).toEqual(
-    [start, sessionId].map(sessionId => ({
+    [start, sessionId, sessionId].map(sessionId => ({
       event: 'analytics_ready',
       amplitude_identity: { deviceId, sessionId, sessionTimeout: 30 * minute },
     }))

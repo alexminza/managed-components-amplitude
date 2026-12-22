@@ -61,7 +61,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     delete payload.eu_data
 
     // https://github.com/managed-components/amplitude/issues/21
-    const canReportRevenue =
+    const reportRevenue =
       !ecomPayload ||
       event.name === 'Order Completed' ||
       event.name === 'Order Refunded'
@@ -89,11 +89,11 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       ...(payload.insert_id && {
         insert_id: payload.insert_id,
       }),
-      ...(canReportRevenue &&
+      ...(reportRevenue &&
         payload.revenue != null && {
           revenue: payload.revenue,
         }),
-      ...(canReportRevenue &&
+      ...(reportRevenue &&
         payload.revenueType && {
           revenueType: payload.revenueType,
         }),

@@ -1,7 +1,7 @@
 import { ComponentSettings, Manager, MCEvent } from '@managed-components/types'
 import UAParser from 'ua-parser-js'
 
-// https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
+// Get the user ID stored in the client, if it does not exist, then do not set it.
 const getUserId = (event: MCEvent): string | null => {
   const userId = event.payload.user_id
   if (!userId) {

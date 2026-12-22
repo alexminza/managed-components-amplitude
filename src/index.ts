@@ -66,7 +66,6 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       event.name === 'Order Completed' ||
       event.name === 'Order Refunded'
     const { revenue, revenueType } = payload
-    const hasRevenue = revenue != null
 
     const eventData = {
       event_type: pageview ? 'pageview' : payload.event_type,
@@ -91,7 +90,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       ...(payload.insert_id && {
         insert_id: payload.insert_id,
       }),
-      ...(canReportRevenue && hasRevenue && { revenue }),
+      ...(canReportRevenue && revenue != null && { revenue }),
       ...(canReportRevenue && revenueType && { revenueType }),
       ...(payload.productId && { productId: payload.productId }),
       ...(payload.quantity && { quantity: payload.quantity }),

@@ -63,8 +63,8 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     // https://github.com/managed-components/amplitude/issues/21
     const reportRevenue =
       !ecomPayload ||
-      event.name === 'Order Completed' ||
-      event.name === 'Order Refunded'
+      (payload.revenue != null &&
+        (event.name === 'Order Completed' || event.name === 'Order Refunded'))
 
     const eventData = {
       event_type: pageview ? 'pageview' : payload.event_type,
@@ -89,11 +89,9 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       ...(payload.insert_id && {
         insert_id: payload.insert_id,
       }),
-      ...(reportRevenue && {
-        ...(payload.revenue != null && { revenue: payload.revenue }),
-        ...(payload.revenueType && { revenueType: payload.revenueType }),
-      }),
-      ...(payload.productId && { productId: payload.productId }),
+      ...(reportRevenue && { revenue: payload.revenue ?? undefined }),
+      ...(reportRevenue && { revenueType: payload.revenueType || undefined }),
+      ...(reportRevenue && { productId: payload.productId || undefined }),
       ...(payload.quantity && { quantity: payload.quantity }),
     }
 

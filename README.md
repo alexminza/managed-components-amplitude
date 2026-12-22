@@ -18,7 +18,7 @@ This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.de
 
 #### Share Device and Session IDs `boolean` _optional_
 
-`dataLayerIdentity` Toggle on this field to share the [Amplitude device and session IDs](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions) with other tags through the data layer on each pageview. If you set a session timeout, the event includes it in milliseconds as `amplitude_identity.sessionTimeout`. ID sharing is off by default and requires the Pageviews action and [permission to run scripts in the browser](https://managedcomponents.dev/specs/manifest/permissions/).
+`dataLayerIdentity` Toggle on this field to share the [Amplitude device and session IDs](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions) with other tags through the data layer on each pageview. If you set a session timeout, the event includes it in milliseconds as `amplitude_identity.sessionTimeout`. If the session changes between pageviews, the next pageview shares the new ID. ID sharing is off by default and requires the Pageviews action and [permission to run scripts in the browser](https://managedcomponents.dev/specs/manifest/permissions/).
 
 #### Data Layer Event Name `string` _optional_
 
@@ -77,7 +77,7 @@ Amplitude allows sending the following types of ecommerce properties: `price`, `
 This MC therefore, reports revenue for two types of Ecommerce events:
 
 1. Order Completed
-2. Order Refunded
+2. Order Refunded (send a [negative amount](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys))
 
 You should use exactly these and send them as the `name` property for ecommerce to work. Together with each one, you can send the following properties:
 

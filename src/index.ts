@@ -46,7 +46,7 @@ const getEventId = (event: MCEvent) => {
 }
 
 export default async function (manager: Manager, settings: ComponentSettings) {
-  const sessionTimeout = parseInt(settings.sessionTimeout, 10)
+  const sessionTimeout = parseInt(settings.session_timeout, 10)
 
   const getEventData = (
     event: MCEvent,
@@ -108,9 +108,9 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     }
 
     // https://github.com/managed-components/amplitude/issues/20
-    if (settings.dataLayerIdentity && (pageview || isNewSession)) {
+    if (settings.data_layer_identity && (pageview || isNewSession)) {
       const message = JSON.stringify({
-        event: settings.dataLayerEventName || 'amplitude_identity',
+        event: settings.data_layer_event_name || 'amplitude_identity',
         amplitude_identity: {
           deviceId: eventData.device_id,
           sessionId,

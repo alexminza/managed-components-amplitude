@@ -22,15 +22,19 @@ const getDeviceId = (event: MCEvent) => {
 }
 
 // Get the session ID stored in the client, if it does not exist, make a new one, save it in the client, and return it.
-
-const getSessionId = (event: MCEvent) => {
+// https://github.com/managed-components/amplitude/issues/23
+const getSessionId = (event: MCEvent, sessionTimeout: number) => {
   const { client } = event
-  let sessionId = client.get('session_id')
-  if (!sessionId) {
-    sessionId = new Date().getTime().toString()
-    client.set('session_id', sessionId, { scope: 'session' })
-  }
-  return sessionId
+  const storedSessionId = client.get('session_id')
+  const sessionId = storedSessionId || Date.now().toString()
+
+  // https://managedcomponents.dev/specs/client/set/
+  client.set(
+    'session_id',
+    sessionId,
+    sessionTimeout > 0 ? { expiry: sessionTimeout } : { scope: 'session' }
+  )
+  return { sessionId: Number(sessionId), isNewSession: !storedSessionId }
 }
 
 // Get the Event ID stored in the client, add +1 to it, and set the new value in the client
@@ -42,6 +46,8 @@ const getEventId = (event: MCEvent) => {
 }
 
 export default async function (manager: Manager, settings: ComponentSettings) {
+  const sessionTimeout = parseInt(settings.session_timeout, 10)
+
   const getEventData = (
     event: MCEvent,
     pageview: boolean,
@@ -51,9 +57,17 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     const parsedUserAgent = UAParser(client.userAgent)
     const payload = ecomPayload ? ecomPayload : event.payload
     // eventData builds the eventData object to be used in the request body
-    const userId = getUserId(event)
+    // https://github.com/managed-components/amplitude/issues/22
+    const userId = getUserId(event) ?? payload.user_id
     delete payload.eu_data
 
+    // https://github.com/managed-components/amplitude/issues/21
+    const reportRevenue =
+      !ecomPayload ||
+      (payload.revenue != null &&
+        (event.name === 'Order Completed' || event.name === 'Order Refunded'))
+
+    const { sessionId, isNewSession } = getSessionId(event, sessionTimeout)
     const eventData = {
       event_type: pageview ? 'pageview' : payload.event_type,
       ...(userId && {
@@ -65,7 +79,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       language: client.language,
       ip: client.ip,
       event_id: getEventId(event),
-      session_id: getSessionId(event),
+      session_id: sessionId,
       os_name: parsedUserAgent.os.name,
       os_version: parsedUserAgent.os.version,
       device_manufacturer: parsedUserAgent.device.vendor,
@@ -77,9 +91,9 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       ...(payload.insert_id && {
         insert_id: payload.insert_id,
       }),
-      ...(payload.revenue && { revenue: payload.revenue }),
-      ...(payload.revenueType && { revenueType: payload.revenueType }),
-      ...(payload.productId && { productId: payload.productId }),
+      ...(reportRevenue && { revenue: payload.revenue ?? undefined }),
+      ...(reportRevenue && { revenueType: payload.revenueType || undefined }),
+      ...(reportRevenue && { productId: payload.productId || undefined }),
       ...(payload.quantity && { quantity: payload.quantity }),
     }
 
@@ -91,6 +105,23 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       } else {
         eventData.event_properties[key] = value
       }
+    }
+
+    // https://github.com/managed-components/amplitude/issues/20
+    if (settings.data_layer_identity && (pageview || isNewSession)) {
+      const message = JSON.stringify({
+        event: settings.data_layer_event_name || 'amplitude_identity',
+        amplitude_identity: {
+          deviceId: eventData.device_id,
+          sessionId,
+          ...(sessionTimeout > 0 && { sessionTimeout }),
+        },
+      })
+
+      client.execute(`
+        window.dataLayer = window.dataLayer || [];
+        window.dataLayer.push(${message});
+      `)
     }
     return eventData
   }
@@ -111,7 +142,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
         (sum: any, product: any) => sum + parseInt(product.quantity, 10),
         0
       )
-      payload.revenue = payload.revenue || payload.total || payload.value
+      payload.revenue = payload.revenue ?? payload.total ?? payload.value
       if (name === 'Order Completed') payload.revenueType = 'Purchase'
       else if (name === 'Order Refunded') payload.revenueType = 'Refund'
     }

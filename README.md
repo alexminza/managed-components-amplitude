@@ -16,6 +16,14 @@ This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.de
 
 `api_key` Used to pass your Amplitude's Project API key. See [Find your Amplitude Project API Credentials](https://www.docs.developers.amplitude.com/analytics/find-api-credentials/) for help locating your credentials.
 
+#### Share Device and Session IDs `boolean` _optional_
+
+`data_layer_identity` Toggle on this field to share the [Amplitude device and session IDs](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions) with other tags through the data layer on each pageview and whenever an event starts a new session. If you set a session timeout, the event includes it in milliseconds as `amplitude_identity.sessionTimeout`. ID sharing is off by default and requires [permission to run scripts in the browser](https://managedcomponents.dev/specs/manifest/permissions/).
+
+#### Data Layer Event Name `string` _optional_
+
+`data_layer_event_name` Use this field to change the name of the data layer event that shares the device and session IDs. The default is `amplitude_identity`.
+
 #### EU Data Residency `boolean` _optional_
 
 `eu_data` For EU data residency, the project must first be set up inside [Amplitude EU](https://analytics.eu.amplitude.com/signup). Toggle on this field to change the standard endpoint with the EU residency endpoint: `https://api.eu.amplitude.com/2/httpapi`.
@@ -23,6 +31,10 @@ This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.de
 #### Minimun Id Length `Integer`, _optional_
 
 `min_id_length` Use this field to override the Device IDs and User IDs minimum length. For more information, see Amplitude's docs for [Options](https://www.docs.developers.amplitude.com/analytics/apis/http-v2-api/#options).
+
+#### Session Timeout `Integer`, _optional_
+
+`session_timeout` Use this field to set the session inactivity timeout in milliseconds. Enter `1800000` (30 minutes) to match the [Amplitude Browser SDK default](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions). By default, the [session ID](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) does not expire due to inactivity. Clear this field to restore that behavior.
 
 ## Fields Description
 
@@ -54,7 +66,7 @@ Amplitude distinguishes between Event Properties, User Properties, and Group Pro
 
 ##### User ID `string` _optional_
 
-`user_id` The `user_id` field is automatically generated with a random string unless it is specifically provided as a parameter with an event. In such cases, the provided value will override the automatically generated one.
+`user_id` Identifies a known user in [Amplitude HTTP V2](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys). For ecommerce events, the component uses the ID from the ecommerce payload when the top-level ID is missing.
 
 ---
 
@@ -62,14 +74,14 @@ Amplitude distinguishes between Event Properties, User Properties, and Group Pro
 
 Amplitude allows sending the following types of ecommerce properties: `price`, `quantity`, `productId`, `revenue` and `revenueType`. You can see their definitions [here](https://www.docs.developers.amplitude.com/analytics/apis/http-v2-api/#keys-for-the-event-argument). In this implementation we do not use the `price` property.
 
-This MC therefore, supports two types of Ecommerce events:
+This MC therefore, reports revenue for two types of Ecommerce events:
 
 1. Order Completed
-2. Order Refunded
+2. Order Refunded (send a [negative amount](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys))
 
 You should use exactly these and send them as the `name` property for ecommerce to work. Together with each one, you can send the following properties:
 
-1. `revenue`, `total` or `value` (the MC will first look for `revenue` and if not found, `value` and so on)
+1. `revenue`, `total` or `value` (the MC will first look for `revenue` and if not found, `total` and so on)
 2. `products` - an array of products and their details
 
 So for example, in WebCM the following snippet:

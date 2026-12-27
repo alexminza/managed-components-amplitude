@@ -34,6 +34,54 @@ it('shares the IDs on every pageview even when they are unchanged', async () => 
   expect(window.dataLayer).toEqual([message, message])
 })
 
+it('shares IDs across independent handlers for one Zaraz request', async () => {
+  const request = {
+    zaraz_random: '123.45',
+    zaraz_timestamp_ms: '1700000000123',
+  }
+  const page = await setup({ data_layer_identity: true })
+  const track = await setup({ data_layer_identity: true })
+  await page.emit('pageview', { ...request })
+  vi.setSystemTime(start + 500)
+  await track.emit('event', { ...request, event_type: 'signup' })
+
+  const deviceId = '9d4d5abe-eb0d-5b73-8510-6bcffd513099'
+  const sessionId = 1700000000123
+  for (const { events, storage, window } of [page, track]) {
+    expect(events[0]).toMatchObject({
+      device_id: deviceId,
+      session_id: sessionId,
+    })
+    expect(events[0].event_properties).not.toHaveProperty('zaraz_random')
+    expect(events[0].event_properties).not.toHaveProperty('zaraz_timestamp_ms')
+    expect(storage.get('device_id')).toBe(deviceId)
+    expect(storage.get('session_id')).toBe(String(sessionId))
+    expect(window.dataLayer[0].amplitude_identity).toEqual({
+      deviceId,
+      sessionId,
+    })
+  }
+})
+
+it('uses the request timestamp only for a new session on a returning device', async () => {
+  const { emit, storage, events } = await setup()
+  storage.set('device_id', 'returning-device')
+  const request = {
+    zaraz_random: '456.78',
+    zaraz_timestamp_ms: '1700000001000',
+  }
+  await emit('ecommerce', { ...request, products: [] }, 'Checkout Started')
+  await emit('pageview', {
+    zaraz_random: '789.12',
+    zaraz_timestamp_ms: '1700000002000',
+  })
+
+  expect(events).toMatchObject([
+    { device_id: 'returning-device', session_id: 1700000001000 },
+    { device_id: 'returning-device', session_id: 1700000001000 },
+  ])
+})
+
 it('shares a returning device and its new session under the configured name', async () => {
   const { emit, storage, window } = await setup({
     data_layer_identity: true,

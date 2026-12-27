@@ -46,6 +46,7 @@
     "vitest": "^0.13.0"
   },
   "dependencies": {
-    "ua-parser-js": "^1.0.35"
+    "ua-parser-js": "^1.0.35",
+    "uuid": "^14.0.3"
   }
 }

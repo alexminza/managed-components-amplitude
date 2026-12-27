@@ -6,7 +6,20 @@
 
 ## General Information
 
-This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.developers.amplitude.com/analytics/apis/http-v2-api-quickstart/). It employs the Fetch API to send server-side requests to Amplitude’s endpoint. The MC assigns a User ID (UUID), Session ID (timestamp at the beginning of a session), and Event ID (counter) to every visitor. It uses the KV storage to save these.
+This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.developers.amplitude.com/analytics/apis/http-v2-api-quickstart/). It employs the Fetch API to send server-side requests to Amplitude’s endpoint. The MC stores the device ID, session ID and event counter in client storage. The application supplies the user ID.
+
+### Zaraz identity workaround
+
+Zaraz can send an automatic pageview and a queued `zaraz.track()` from one browser request to separate Worker invocations. Both can read empty storage and generate different IDs for one visit. See [Cloudflare adapter #37](https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/37).
+
+In the custom tool’s **Default Fields**, map [Zaraz Random Number](#zaraz-random-number-string-optional) and [Zaraz Timestamp](#zaraz-timestamp-milliseconds-string-optional) for all actions. No Context Enricher is required.
+
+- **Device ID** — If neither an explicit nor a stored device ID exists, both calls derive the same [UUIDv5](https://www.rfc-editor.org/rfc/rfc9562.html#section-5.5) from `<zaraz_timestamp_ms>-<zaraz_random>` using a fixed namespace. If either field is missing, each call generates its own UUIDv4. [Cloudflare #38](https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/38) requests a shared UUIDv4.
+- **Session ID** — When the session is missing or has [expired](https://github.com/managed-components/amplitude/issues/23), both calls use `zaraz_timestamp_ms`. Without it, each call uses its own clock.
+
+The component [shares the IDs directly with the data layer](https://github.com/managed-components/amplitude/issues/20) when enabled. Both calls can push the same ID pair. This workaround only coordinates events within one browser request.
+
+**When to remove** — After Cloudflare fixes #37, test in Zaraz Preview with both fields unset. Verify that a pageview and a queued event share both IDs on a fresh visit and after session expiry. Remove the workaround only if the device ID also survives session expiry.
 
 ---
 
@@ -63,6 +76,14 @@ Amplitude distinguishes between Event Properties, User Properties, and Group Pro
 ##### Groups `object` _optional_
 
 `groups` To send the `groups` property, name your fields/event parameters with the prefix `“groups_”`. For example, in WebCM: `webcm.track('event', {name: 'signup', groups_company: 'My Company Name'})`. Since in WebCM all of the event properties are automatically directed to the tool (without the need for mapping configuration), the following code should end up adding `groups_company` to `groups`. It will omit the prefix from the property name, so it will send `company` as the key and `My Company` as the value.
+
+##### Zaraz Random Number `string` _optional_
+
+`zaraz_random` In Zaraz **Default Fields**, enter `{{ system.misc.random }}`. Use with `zaraz_timestamp_ms` for the [Zaraz identity workaround](#zaraz-identity-workaround).
+
+##### Zaraz Timestamp (Milliseconds) `string` _optional_
+
+`zaraz_timestamp_ms` In Zaraz **Default Fields**, enter `{{ system.misc.timestampMilliseconds }}`. The component excludes both [request fields](https://developers.cloudflare.com/zaraz/reference/context/) from Amplitude event properties.
 
 ##### User ID `string` _optional_
 

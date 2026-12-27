@@ -1,5 +1,10 @@
 import { ComponentSettings, Manager, MCEvent } from '@managed-components/types'
 import UAParser from 'ua-parser-js'
+import { v5 as uuidv5 } from 'uuid'
+
+// Use a fixed namespace until Zaraz supplies a UUID per request.
+// https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/38
+const DEVICE_ID_NAMESPACE = '643242ae-64aa-4851-9912-ba2fd9df1b1b'
 
 // Get the user ID stored in the client, if it does not exist, then do not set it.
 const getUserId = (event: MCEvent): string | null => {
@@ -15,7 +20,14 @@ const getDeviceId = (event: MCEvent) => {
   const { client } = event
   let deviceId = event.payload.device_id || client.get('device_id')
   if (!deviceId) {
-    deviceId = crypto.randomUUID()
+    // A pageview and a queued track can both see an empty device ID.
+    // Use shared request values until Zaraz passes writes between calls.
+    // https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/37
+    const { zaraz_random, zaraz_timestamp_ms } = event.payload
+    deviceId =
+      zaraz_timestamp_ms && zaraz_random
+        ? uuidv5(`${zaraz_timestamp_ms}-${zaraz_random}`, DEVICE_ID_NAMESPACE)
+        : crypto.randomUUID()
     client.set('device_id', deviceId, { scope: 'infinite' })
   }
   return deviceId
@@ -26,8 +38,12 @@ const getDeviceId = (event: MCEvent) => {
 const getSessionId = (event: MCEvent, sessionTimeout: number) => {
   const { client } = event
   const storedSessionId = client.get('session_id')
-  const sessionId = storedSessionId || Date.now().toString()
+  // Use one request timestamp on first visit and after expiry. Date.now() can differ.
+  // https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/37
+  const sessionId =
+    storedSessionId || String(event.payload.zaraz_timestamp_ms || Date.now())
 
+  // Refresh the inactivity timeout on every event without moving the session start.
   // https://managedcomponents.dev/specs/client/set/
   client.set(
     'session_id',
@@ -98,6 +114,8 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     }
 
     for (const [key, value] of Object.entries(payload)) {
+      // Keep the Zaraz request fields out of Amplitude event properties.
+      if (key === 'zaraz_random' || key === 'zaraz_timestamp_ms') continue
       if (key.startsWith('user_')) {
         eventData.user_properties[key.substring(5)] = value
       } else if (key.startsWith('groups_')) {
@@ -107,6 +125,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       }
     }
 
+    // Share this event's IDs directly. A separate Zaraz action can read stale storage.
     // https://github.com/managed-components/amplitude/issues/20
     if (settings.data_layer_identity && (pageview || isNewSession)) {
       const message = JSON.stringify({

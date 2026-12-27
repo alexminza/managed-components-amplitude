@@ -21,6 +21,12 @@ The component [shares the IDs directly with the data layer](https://github.com/m
 
 **When to remove** — After Cloudflare fixes #37, test in Zaraz Preview with both fields unset. Verify that a pageview and a queued event share both IDs on a fresh visit and after session expiry. Remove the workaround only if the device ID also survives session expiry.
 
+### Zaraz configuration workarounds
+
+- Use a manual **Event** action with **All Tracks** because the automated **Events** action skips the `event` listener. [Cloudflare #34](https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/34)
+- Enter the Amplitude project API key directly in `api_key`. Zaraz can pass unresolved variable references to the Worker. [Cloudflare #35](https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/35)
+- In **Default Fields**, map `$currency` to `{{ client.currency }}` until the component sends `currency` at the top level. [Amplitude #18](https://github.com/managed-components/amplitude/issues/18)
+
 ---
 
 ## Tool Settings

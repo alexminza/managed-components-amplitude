@@ -25,7 +25,6 @@ The component [shares the IDs directly with the data layer](https://github.com/m
 
 - Use a manual **Event** action with **All Tracks** because the automated **Events** action skips the `event` listener. [Cloudflare #34](https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/34)
 - Enter the Amplitude project API key directly in `api_key`. Zaraz can pass unresolved variable references to the Worker. [Cloudflare #35](https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/35)
-- In **Default Fields**, map `$currency` to `{{ client.currency }}` until the component sends `currency` at the top level. [Amplitude #18](https://github.com/managed-components/amplitude/issues/18)
 
 ---
 
@@ -99,7 +98,7 @@ Amplitude distinguishes between Event Properties, User Properties, and Group Pro
 
 ## Ecommerce
 
-Amplitude allows sending the following types of ecommerce properties: `price`, `quantity`, `productId`, `revenue` and `revenueType`. You can see their definitions [here](https://www.docs.developers.amplitude.com/analytics/apis/http-v2-api/#keys-for-the-event-argument). In this implementation we do not use the `price` property.
+Amplitude allows sending the following types of ecommerce properties: `price`, `quantity`, `currency`, `productId`, `revenue` and `revenueType`. You can see their definitions [here](https://www.docs.developers.amplitude.com/analytics/apis/http-v2-api/#keys-for-the-event-argument). In this implementation we do not use the `price` property.
 
 This MC therefore, reports revenue for two types of Ecommerce events:
 
@@ -146,6 +145,7 @@ webcm.track('ecommerce', {
 
 Will result in sending these Event Properties:
 
+- `$currency`: `USD`
 - `$price`: `25.0`
 - `$productId`: `1111product,2222product`
 - `$quantity`: `4`

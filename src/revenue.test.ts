@@ -17,6 +17,7 @@ it.each([
   await emit('ecommerce', { ecommerce: fields }, 'Checkout Started')
 
   expect(events[0].event_properties).toMatchObject(fields)
+  expect(events[0].currency).toBe(fields.currency)
   expect(events[0]).not.toHaveProperty('revenue')
   expect(events[0]).not.toHaveProperty('revenueType')
   expect(events[0]).not.toHaveProperty('productId')
@@ -40,11 +41,12 @@ it.each([
   ['Order Refunded', { revenue: -10 }, -10, 'Refund'],
 ])('reports %s revenue for %j', async (name, fields, revenue, revenueType) => {
   const { emit, events } = await setup()
-  await emit('ecommerce', { ...fields, products }, name)
+  await emit('ecommerce', { ...fields, products, currency: 'EUR' }, name)
 
   expect(events[0]).toMatchObject({
     revenue,
     revenueType,
+    currency: 'EUR',
     productId: products[0].product_id,
   })
   expect(events[0].event_properties).toMatchObject({ ...fields, revenue })
@@ -52,7 +54,7 @@ it.each([
 
 it('maps ordinary event revenue and revenueType independently', async () => {
   const { emit, events } = await setup()
-  const event = { event_type: 'renewal', revenue: 10 }
+  const event = { event_type: 'renewal', revenue: 10, currency: 'GBP' }
   await emit('event', event)
   await emit('event', { ...event, revenue: 0, revenueType: 'Recurring' })
 

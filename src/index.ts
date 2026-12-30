@@ -90,6 +90,9 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     if (revenueType !== undefined) {
       payload.revenueType = revenueType
       payload.revenue ??= payload.total ?? payload.value
+      if (revenueType === 'Refund' && typeof payload.revenue === 'number') {
+        payload.revenue = -Math.abs(payload.revenue)
+      }
     }
     const reportRevenue =
       !ecomPayload || (revenueType !== undefined && payload.revenue != null)
@@ -167,11 +170,12 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     delete payload.ecommerce
     if (type === 'ecommerce') {
       payload.event_type = name
-      payload.productId = payload.products
-        .map((product: any) => product.product_id)
-        .join()
-      payload.quantity ??= payload.products.reduce(
-        (sum: any, product: any) => sum + parseInt(product.quantity, 10),
+      const { products } = payload
+      const items =
+        Array.isArray(products) && products.length ? products : undefined
+      payload.productId ??= items?.map(product => product.product_id).join()
+      payload.quantity ??= items?.reduce(
+        (sum, product) => sum + parseInt(product.quantity, 10),
         0
       )
     }

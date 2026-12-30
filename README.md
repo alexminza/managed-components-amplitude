@@ -103,12 +103,16 @@ Amplitude allows sending the following types of ecommerce properties: `price`, `
 This MC therefore, reports revenue for two types of Ecommerce events:
 
 1. Order Completed
-2. Order Refunded (send a [negative amount](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys))
+2. Order Refunded
+
+For `Order Refunded`, you can supply the amount returned as a positive or negative number. The component sends [negative revenue to Amplitude](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) and preserves zero. The original `total`, `value` and product prices stay unchanged.
 
 You should use exactly these and send them as the `name` property for ecommerce to work. Together with each one, you can send the following properties:
 
 1. `revenue`, `total` or `value` (the MC will first look for `revenue` and if not found, `total` and so on)
 2. `products` - an array of products and their details
+
+The `products` array is optional. When it is absent or empty, the component sends the event without deriving a product ID or quantity.
 
 Other ecommerce events such as `Checkout Started` keep the amounts you supply in `event_properties`. The component only derives `revenue` from `total` or `value` for `Order Completed` and `Order Refunded`.
 

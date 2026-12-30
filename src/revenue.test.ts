@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import { setup } from './test-utils'
 
+// https://github.com/managed-components/amplitude/issues/21
+// https://amplitude.com/docs/data/sources/instrument-checkout-funnel#checkout-event-spec
 const products = [{ product_id: 'example-product', price: 30, quantity: 1 }]
 
 it.each([
@@ -17,6 +19,7 @@ it.each([
   await emit('ecommerce', { ecommerce: fields }, 'Checkout Started')
 
   expect(events[0].event_properties).toMatchObject(fields)
+  // https://github.com/managed-components/amplitude/issues/21#issuecomment-8231815520
   if (!('revenue' in fields)) {
     expect(events[0].event_properties).not.toHaveProperty('revenue')
     expect(events[0].event_properties).not.toHaveProperty('revenueType')
@@ -27,6 +30,8 @@ it.each([
   expect(events[0]).not.toHaveProperty('productId')
 })
 
+// HTTP V2 requires an amount or price and quantity with productId and revenueType.
+// https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
 it('omits transaction fields when an order has no amount', async () => {
   const { emit, events } = await setup()
   await emit('ecommerce', { products }, 'Order Completed')
@@ -36,6 +41,8 @@ it('omits transaction fields when an order has no amount', async () => {
   expect(events[0]).not.toHaveProperty('productId')
 })
 
+// Currency coverage for https://github.com/managed-components/amplitude/issues/18
+// https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
 it.each([
   ['Order Completed', { revenue: 25, total: 30 }, 25, 'Purchase'],
   ['Order Completed', { revenue: 0, total: 30 }, 0, 'Purchase'],

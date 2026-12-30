@@ -1,6 +1,9 @@
 import { expect, it, vi } from 'vitest'
 import { minute, setup, start } from './test-utils'
 
+// https://github.com/managed-components/amplitude/issues/20
+// https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions#how-the-sdk-chooses-identifiers-on-load
+// https://developers.google.com/tag-platform/tag-manager/datalayer
 it.each([{}, { data_layer_identity: false }])(
   'keeps sharing off for %j',
   async settings => {
@@ -34,6 +37,8 @@ it('shares the IDs on every pageview even when they are unchanged', async () => 
   expect(window.dataLayer).toEqual([message, message])
 })
 
+// https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/37
+// https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/38
 it('shares IDs across independent handlers for one Zaraz request', async () => {
   const request = {
     zaraz_random: '123.45',
@@ -127,6 +132,7 @@ it('shares a pageview device override without storing it', async () => {
   })
 })
 
+// https://managedcomponents.dev/specs/manifest/permissions/
 it('preserves native delivery when script permission is denied', async () => {
   const { emit, events, client } = await setup({ data_layer_identity: true })
   client.execute = () => false
@@ -134,6 +140,8 @@ it('preserves native delivery when script permission is denied', async () => {
   expect(events).toHaveLength(1)
 })
 
+// https://github.com/managed-components/amplitude/issues/23
+// https://github.com/managed-components/amplitude/issues/21
 it('shares the renewed session at checkout and records only completed sales', async () => {
   const { emit, events, storage, window } = await setup({
     data_layer_identity: true,

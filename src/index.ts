@@ -6,7 +6,7 @@ import { v5 as uuidv5 } from 'uuid'
 // https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/38
 const DEVICE_ID_NAMESPACE = '643242ae-64aa-4851-9912-ba2fd9df1b1b'
 
-// Get the user ID stored in the client, if it does not exist, then do not set it.
+// The caller supplies the user ID independently of the generated device ID.
 const getUserId = (event: MCEvent): string | null => {
   const userId = event.payload.user_id
   if (!userId) {
@@ -33,8 +33,9 @@ const getDeviceId = (event: MCEvent) => {
   return deviceId
 }
 
-// Get the session ID stored in the client, if it does not exist, make a new one, save it in the client, and return it.
+// Refresh storage on each event while keeping the session start time fixed.
 // https://github.com/managed-components/amplitude/issues/23
+// https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
 const getSessionId = (event: MCEvent, sessionTimeout: number) => {
   const { client } = event
   const storedSessionId = client.get('session_id')
@@ -43,7 +44,6 @@ const getSessionId = (event: MCEvent, sessionTimeout: number) => {
   const sessionId =
     storedSessionId || String(event.payload.zaraz_timestamp_ms || Date.now())
 
-  // Refresh the inactivity timeout on every event without moving the session start.
   // https://managedcomponents.dev/specs/client/set/
   client.set(
     'session_id',
@@ -62,6 +62,7 @@ const getEventId = (event: MCEvent) => {
 }
 
 // https://github.com/managed-components/amplitude/issues/21
+// https://amplitude.com/docs/data/sources/instrument-checkout-funnel#checkout-event-spec
 const getEcommerceRevenueType = (name: MCEvent['name']) => {
   if (name === 'Order Completed') return 'Purchase'
   if (name === 'Order Refunded') return 'Refund'
@@ -79,8 +80,9 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     const { client } = event
     const parsedUserAgent = UAParser(client.userAgent)
     const payload = ecomPayload ? ecomPayload : event.payload
-    // eventData builds the eventData object to be used in the request body
+    // WebCM nests ecommerce fields. Keep an explicit top-level user ID first.
     // https://github.com/managed-components/amplitude/issues/22
+    // https://github.com/cloudflare/webcm/blob/8fb1eb25dd242a36cc8ae5d7a62488862edc79b1/src/server.ts#L128-L135
     const userId = getUserId(event) ?? payload.user_id
     delete payload.eu_data
 
@@ -91,6 +93,9 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       payload.revenueType = revenueType
       payload.revenue ??= payload.total ?? payload.value
       if (revenueType === 'Refund' && typeof payload.revenue === 'number') {
+        // Amplitude deducts refunds only when the amount is negative.
+        // https://github.com/managed-components/amplitude/issues/30
+        // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
         payload.revenue = -Math.abs(payload.revenue)
       }
     }
@@ -125,7 +130,9 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       ...(reportRevenue && { revenueType: payload.revenueType || undefined }),
       ...(reportRevenue && { productId: payload.productId || undefined }),
       ...(payload.quantity && { quantity: payload.quantity }),
+      // Currency conversion uses the native field, separate from event_properties.currency.
       // https://github.com/managed-components/amplitude/issues/18
+      // https://amplitude.com/docs/data/currency-conversion#enabling-conversion
       ...(payload.currency && { currency: payload.currency }),
     }
 
@@ -143,6 +150,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
 
     // Share this event's IDs directly. A separate Zaraz action can read stale storage.
     // https://github.com/managed-components/amplitude/issues/20
+    // https://managedcomponents.dev/specs/client/execute/
     if (settings.data_layer_identity && (pageview || isNewSession)) {
       const message = JSON.stringify({
         event: settings.data_layer_event_name || 'amplitude_identity',
@@ -161,8 +169,6 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     return eventData
   }
 
-  // maps ecommerce data: ampliteude handles only transaction data (order completed/Refunded), the rest of the events will be just added to the event_properties object like any other event, but without the need for triggers)
-
   const ecomDataMap = (event: MCEvent) => {
     const { type, name } = event
     let { payload } = event
@@ -170,6 +176,9 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     delete payload.ecommerce
     if (type === 'ecommerce') {
       payload.event_type = name
+      // An order without line items still has a valid event to send.
+      // https://github.com/managed-components/amplitude/issues/31
+      // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
       const { products } = payload
       const items =
         Array.isArray(products) && products.length ? products : undefined

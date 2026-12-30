@@ -6,7 +6,7 @@
 
 ## General Information
 
-This Managed Component (MC) uses [Amplitude’s HTTP API v2](https://www.docs.developers.amplitude.com/analytics/apis/http-v2-api-quickstart/). It employs the Fetch API to send server-side requests to Amplitude’s endpoint. The MC stores the device ID, session ID and event counter in client storage. The application supplies the user ID.
+This component sends events to [Amplitude HTTP V2](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys). The [component](src/index.ts) stores device, session and event identifiers on the client. The caller supplies the user ID ([#22](https://github.com/managed-components/amplitude/issues/22)).
 
 ### Zaraz identity workaround
 
@@ -36,11 +36,13 @@ The component [shares the IDs directly with the data layer](https://github.com/m
 
 #### Share Device and Session IDs `boolean` _optional_
 
-`data_layer_identity` Toggle on this field to share the [Amplitude device and session IDs](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions) with other tags through the data layer on each pageview and whenever an event starts a new session. If you set a session timeout, the event includes it in milliseconds as `amplitude_identity.sessionTimeout`. ID sharing is off by default and requires [permission to run scripts in the browser](https://managedcomponents.dev/specs/manifest/permissions/).
+`data_layer_identity` Enable this setting to push the event’s [device and session IDs](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions#how-the-sdk-chooses-identifiers-on-load) to the [data layer](https://developers.google.com/tag-platform/tag-manager/datalayer) on each pageview and when a new session starts. This setting is off by default. Reusing the event’s IDs avoids a separate storage read that can return an incomplete pair ([#20](https://github.com/managed-components/amplitude/issues/20)). A positive `session_timeout` is included as `amplitude_identity.sessionTimeout` in milliseconds.
+
+Sharing requires [script permission](https://managedcomponents.dev/specs/manifest/permissions/) for [`client.execute()`](https://managedcomponents.dev/specs/client/execute/). See the [identity tests](src/identity.test.ts) for the message format and behavior when the client declines execution.
 
 #### Data Layer Event Name `string` _optional_
 
-`data_layer_event_name` Use this field to change the name of the data layer event that shares the device and session IDs. The default is `amplitude_identity`.
+`data_layer_event_name` Use this field to set the [data layer event name](https://developers.google.com/tag-platform/tag-manager/datalayer). The [component default](src/index.ts) is `amplitude_identity`.
 
 #### EU Data Residency `boolean` _optional_
 
@@ -52,7 +54,9 @@ The component [shares the IDs directly with the data layer](https://github.com/m
 
 #### Session Timeout `Integer`, _optional_
 
-`session_timeout` Use this field to set the session inactivity timeout in milliseconds. Enter `1800000` (30 minutes) to match the [Amplitude Browser SDK default](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions). By default, the [session ID](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) does not expire due to inactivity. Clear this field to restore that behavior.
+`session_timeout` Use this field to set the session inactivity timeout in milliseconds ([#23](https://github.com/managed-components/amplitude/issues/23)). Leave it unset for session-scoped storage. Use `1800000` milliseconds to match the [Browser SDK’s default interval](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions#how-sessions-work). Only events the component receives refresh the [storage expiry](https://managedcomponents.dev/specs/client/set/).
+
+The [session tests](src/session.test.ts) verify that the [numeric start timestamp](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) stays fixed during activity. Once storage removes the key, the next event starts a new session on the same device.
 
 ## Fields Description
 
@@ -92,29 +96,21 @@ Amplitude distinguishes between Event Properties, User Properties, and Group Pro
 
 ##### User ID `string` _optional_
 
-`user_id` Identifies a known user in [Amplitude HTTP V2](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys). For ecommerce events, the component uses the ID from the ecommerce payload when the top-level ID is missing.
+`user_id` Identifies a known user in [Amplitude HTTP V2](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys). [WebCM](https://github.com/cloudflare/webcm/blob/8fb1eb25dd242a36cc8ae5d7a62488862edc79b1/src/server.ts#L128-L135) nests ecommerce fields under `payload.ecommerce`. Reading only `payload.user_id` missed IDs supplied solely in that nested object ([#22](https://github.com/managed-components/amplitude/issues/22)). The component [prefers an explicit top-level ID](src/user-id.test.ts), falls back to the nested ID and omits the native field when neither is supplied.
 
 ---
 
 ## Ecommerce
 
-Amplitude allows sending the following types of ecommerce properties: `price`, `quantity`, `currency`, `productId`, `revenue` and `revenueType`. You can see their definitions [here](https://www.docs.developers.amplitude.com/analytics/apis/http-v2-api/#keys-for-the-event-argument). In this implementation we do not use the `price` property.
+The component maps [Zaraz ecommerce events](https://developers.cloudflare.com/zaraz/web-api/ecommerce/#list-of-supported-events) to [Amplitude HTTP V2](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys). It reports revenue for `Order Completed` and `Order Refunded` using the order amount and omits the top-level `price` field.
 
-This MC therefore, reports revenue for two types of Ecommerce events:
+For `Order Refunded`, the component uses the first non-null [Zaraz amount](https://developers.cloudflare.com/zaraz/web-api/ecommerce/#list-of-supported-parameters) in this order — `revenue`, `total`, then `value`. A positive refund would inflate sales ([#30](https://github.com/managed-components/amplitude/issues/30)). Supply either sign. The component sends [negative revenue to Amplitude](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys), preserves zero and leaves `total`, `value` and product prices unchanged. See the [refund tests](src/refund.test.ts).
 
-1. Order Completed
-2. Order Refunded
+The component accepts events without a [Zaraz `products` list](https://developers.cloudflare.com/zaraz/web-api/ecommerce/#list-of-supported-parameters). [Amplitude HTTP V2](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) makes `productId` and `quantity` optional. Requiring line items prevented the component from sending order events ([#31](https://github.com/managed-components/amplitude/issues/31)). It now [derives missing product fields only from a nonempty list](src/products.test.ts).
 
-For `Order Refunded`, you can supply the amount returned as a positive or negative number. The component sends [negative revenue to Amplitude](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) and preserves zero. The original `total`, `value` and product prices stay unchanged.
+The component [copies the supplied currency](src/revenue.test.ts) to the [HTTP V2 `currency` field](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys) and retains `event_properties.currency` ([#18](https://github.com/managed-components/amplitude/issues/18)). Use an uppercase three-letter currency code. [Amplitude currency conversion](https://amplitude.com/docs/data/currency-conversion#enabling-conversion) also requires revenue or price.
 
-You should use exactly these and send them as the `name` property for ecommerce to work. Together with each one, you can send the following properties:
-
-1. `revenue`, `total` or `value` (the MC will first look for `revenue` and if not found, `total` and so on)
-2. `products` - an array of products and their details
-
-The `products` array is optional. When it is absent or empty, the component sends the event without deriving a product ID or quantity.
-
-Other ecommerce events such as `Checkout Started` keep the amounts you supply in `event_properties`. The component only derives `revenue` from `total` or `value` for `Order Completed` and `Order Refunded`.
+[Amplitude’s checkout guide](https://amplitude.com/docs/data/sources/instrument-checkout-funnel#checkout-event-spec) puts cart value on `Checkout Started` and revenue on `Order Completed`. To avoid counting a quote as a sale ([#21](https://github.com/managed-components/amplitude/issues/21)), the component [keeps checkout amounts in `event_properties`](src/revenue.test.ts) and [limits derived revenue to completed orders and refunds](https://github.com/managed-components/amplitude/issues/21#issuecomment-8231815520).
 
 So for example, in WebCM the following snippet:
 
@@ -149,13 +145,16 @@ webcm.track('ecommerce', {
 })
 ```
 
-Will result in sending these Event Properties:
+For this [order](https://developers.cloudflare.com/zaraz/web-api/ecommerce/#list-of-supported-parameters), the [event mapper](src/index.ts) sends the following top-level [HTTP V2 fields](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys). The product prices remain in `event_properties.products`.
 
-- `$currency`: `USD`
-- `$price`: `25.0`
-- `$productId`: `1111product,2222product`
-- `$quantity`: `4`
-- `$revenue`: `25.0`
-- `$revenueType`: `Purchase`
+```json
+{
+  "currency": "USD",
+  "productId": "1111product,2222product",
+  "quantity": 4,
+  "revenue": 25,
+  "revenueType": "Purchase"
+}
+```
 
 ---

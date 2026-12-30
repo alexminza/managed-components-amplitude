@@ -110,6 +110,8 @@ You should use exactly these and send them as the `name` property for ecommerce 
 1. `revenue`, `total` or `value` (the MC will first look for `revenue` and if not found, `total` and so on)
 2. `products` - an array of products and their details
 
+Other ecommerce events such as `Checkout Started` keep the amounts you supply in `event_properties`. The component only derives `revenue` from `total` or `value` for `Order Completed` and `Order Refunded`.
+
 So for example, in WebCM the following snippet:
 
 ```javascript

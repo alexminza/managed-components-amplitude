@@ -17,6 +17,10 @@ it.each([
   await emit('ecommerce', { ecommerce: fields }, 'Checkout Started')
 
   expect(events[0].event_properties).toMatchObject(fields)
+  if (!('revenue' in fields)) {
+    expect(events[0].event_properties).not.toHaveProperty('revenue')
+    expect(events[0].event_properties).not.toHaveProperty('revenueType')
+  }
   expect(events[0].currency).toBe(fields.currency)
   expect(events[0]).not.toHaveProperty('revenue')
   expect(events[0]).not.toHaveProperty('revenueType')
@@ -49,7 +53,11 @@ it.each([
     currency: 'EUR',
     productId: products[0].product_id,
   })
-  expect(events[0].event_properties).toMatchObject({ ...fields, revenue })
+  expect(events[0].event_properties).toMatchObject({
+    ...fields,
+    revenue,
+    revenueType,
+  })
 })
 
 it('maps ordinary event revenue and revenueType independently', async () => {

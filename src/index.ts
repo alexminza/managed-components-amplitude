@@ -61,6 +61,13 @@ const getEventId = (event: MCEvent) => {
   client.set('event_id', eventId.toString(), { scope: 'infinite' })
 }
 
+// https://github.com/managed-components/amplitude/issues/21
+const getEcommerceRevenueType = (name: MCEvent['name']) => {
+  if (name === 'Order Completed') return 'Purchase'
+  if (name === 'Order Refunded') return 'Refund'
+  return undefined
+}
+
 export default async function (manager: Manager, settings: ComponentSettings) {
   const sessionTimeout = parseInt(settings.session_timeout, 10)
 
@@ -77,11 +84,15 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     const userId = getUserId(event) ?? payload.user_id
     delete payload.eu_data
 
-    // https://github.com/managed-components/amplitude/issues/21
+    const revenueType = ecomPayload
+      ? getEcommerceRevenueType(event.name)
+      : undefined
+    if (revenueType !== undefined) {
+      payload.revenueType = revenueType
+      payload.revenue ??= payload.total ?? payload.value
+    }
     const reportRevenue =
-      !ecomPayload ||
-      (payload.revenue != null &&
-        (event.name === 'Order Completed' || event.name === 'Order Refunded'))
+      !ecomPayload || (revenueType !== undefined && payload.revenue != null)
 
     const { sessionId, isNewSession } = getSessionId(event, sessionTimeout)
     const eventData = {
@@ -163,9 +174,6 @@ export default async function (manager: Manager, settings: ComponentSettings) {
         (sum: any, product: any) => sum + parseInt(product.quantity, 10),
         0
       )
-      payload.revenue = payload.revenue ?? payload.total ?? payload.value
-      if (name === 'Order Completed') payload.revenueType = 'Purchase'
-      else if (name === 'Order Refunded') payload.revenueType = 'Refund'
     }
     return payload
   }

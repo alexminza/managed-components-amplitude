@@ -13,7 +13,7 @@ it.each([
     products,
   },
   { total: 30, products },
-  { revenue: 25, revenueType: 'Purchase', products },
+  { value: 30, revenue: 25, revenueType: 'Purchase', products },
 ])('keeps checkout amounts in event properties only (%j)', async fields => {
   const { emit, events } = await setup()
   await emit('ecommerce', { ecommerce: fields }, 'Checkout Started')
@@ -62,6 +62,7 @@ it.each([
   })
   expect(events[0].event_properties).toMatchObject({
     ...fields,
+    currency: 'EUR',
     revenue,
     revenueType,
   })
@@ -72,9 +73,29 @@ it('maps ordinary event revenue and revenueType independently', async () => {
   const event = { event_type: 'renewal', revenue: 10, currency: 'GBP' }
   await emit('event', event)
   await emit('event', { ...event, revenue: 0, revenueType: 'Recurring' })
+  await emit('event', { event_type: 'signup' })
 
   expect(events[0]).toMatchObject(event)
   expect(events[0]).not.toHaveProperty('revenueType')
   expect(events[1].revenue).toBe(0)
   expect(events[1].revenueType).toBe('Recurring')
+  expect(events[2]).not.toHaveProperty('currency')
+})
+
+// https://github.com/managed-components/amplitude/issues/18
+// https://developers.cloudflare.com/zaraz/web-api/ecommerce/#product-viewed
+// https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
+it('uppercases only the native currency code', async () => {
+  const { emit, events } = await setup()
+  const ecommerce = { currency: 'usd', revenue: 5, products: [] }
+  await emit('ecommerce', { ecommerce }, 'Order Completed')
+  await emit('event', { event_type: 'renewal', currency: 'gbp', revenue: 5 })
+  expect(events[0]).toMatchObject({
+    currency: 'USD',
+    event_properties: { currency: 'usd' },
+  })
+  expect(events[1]).toMatchObject({
+    currency: 'GBP',
+    event_properties: { currency: 'gbp' },
+  })
 })

@@ -6,9 +6,9 @@ import { v5 as uuidv5 } from 'uuid'
 // https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/38
 const DEVICE_ID_NAMESPACE = '643242ae-64aa-4851-9912-ba2fd9df1b1b'
 
-// The caller supplies the user ID independently of the generated device ID.
-const getUserId = (event: MCEvent): string | null => {
-  const userId = event.payload.user_id
+// Get the user ID supplied with the event, if it does not exist, then do not set it.
+const getUserId = (payload: MCEvent['payload']): string | null => {
+  const userId = payload.user_id
   if (!userId) {
     return null
   }
@@ -33,7 +33,7 @@ const getDeviceId = (event: MCEvent) => {
   return deviceId
 }
 
-// Refresh storage on each event while keeping the session start time fixed.
+// Get the session ID stored in the client, if it does not exist, make a new one, save it in the client, and return it.
 // https://github.com/managed-components/amplitude/issues/23
 // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
 const getSessionId = (event: MCEvent, sessionTimeout: number) => {
@@ -61,15 +61,20 @@ const getEventId = (event: MCEvent) => {
   client.set('event_id', eventId.toString(), { scope: 'infinite' })
 }
 
-// https://github.com/managed-components/amplitude/issues/21
-// https://amplitude.com/docs/data/sources/instrument-checkout-funnel#checkout-event-spec
-const getEcommerceRevenueType = (name: MCEvent['name']) => {
-  if (name === 'Order Completed') return 'Purchase'
-  if (name === 'Order Refunded') return 'Refund'
-  return undefined
+// https://github.com/managed-components/amplitude/issues/31
+// https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
+const getQuantity = (value: unknown) => {
+  const quantity =
+    typeof value === 'string' && value.trim() ? Number(value) : value
+  return typeof quantity === 'number' && Number.isSafeInteger(quantity)
+    ? quantity
+    : undefined
 }
 
 export default async function (manager: Manager, settings: ComponentSettings) {
+  const { data_layer_identity } = settings
+  const shareIdentity =
+    data_layer_identity === true || data_layer_identity === 'true'
   const sessionTimeout = parseInt(settings.session_timeout, 10)
 
   const getEventData = (
@@ -80,27 +85,25 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     const { client } = event
     const parsedUserAgent = UAParser(client.userAgent)
     const payload = ecomPayload ? ecomPayload : event.payload
-    // WebCM nests ecommerce fields. Keep an explicit top-level user ID first.
-    // https://github.com/managed-components/amplitude/issues/22
-    // https://github.com/cloudflare/webcm/blob/8fb1eb25dd242a36cc8ae5d7a62488862edc79b1/src/server.ts#L128-L135
-    const userId = getUserId(event) ?? payload.user_id
+    // eventData builds the eventData object to be used in the request body
+    const userId = getUserId(payload)
     delete payload.eu_data
 
-    const revenueType = ecomPayload
-      ? getEcommerceRevenueType(event.name)
-      : undefined
-    if (revenueType !== undefined) {
-      payload.revenueType = revenueType
+    // https://github.com/managed-components/amplitude/issues/21
+    // https://amplitude.com/docs/data/sources/instrument-checkout-funnel#checkout-event-spec
+    const purchase = ecomPayload && event.name === 'Order Completed'
+    const refund = ecomPayload && event.name === 'Order Refunded'
+    let reportRevenue = !ecomPayload
+    if (purchase || refund) {
+      payload.revenueType = refund ? 'Refund' : 'Purchase'
       payload.revenue ??= payload.total ?? payload.value
-      if (revenueType === 'Refund' && typeof payload.revenue === 'number') {
-        // Amplitude deducts refunds only when the amount is negative.
-        // https://github.com/managed-components/amplitude/issues/30
-        // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
+      // https://github.com/managed-components/amplitude/issues/30
+      // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
+      if (refund && typeof payload.revenue === 'number') {
         payload.revenue = -Math.abs(payload.revenue)
       }
+      reportRevenue = payload.revenue != null
     }
-    const reportRevenue =
-      !ecomPayload || (revenueType !== undefined && payload.revenue != null)
 
     const { sessionId, isNewSession } = getSessionId(event, sessionTimeout)
     const eventData = {
@@ -120,20 +123,26 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       device_manufacturer: parsedUserAgent.device.vendor,
       device_model: parsedUserAgent.device.model,
       device_id: getDeviceId(event),
+      // Currency conversion uses the native field, separate from event_properties.currency.
+      // https://github.com/managed-components/amplitude/issues/18
+      // https://amplitude.com/docs/data/currency-conversion#enabling-conversion
+      // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
+      ...(typeof payload.currency === 'string' &&
+        payload.currency && {
+          currency: payload.currency.toUpperCase(),
+        }),
       ...(payload.app_version && {
         app_version: payload.app_version,
       }),
       ...(payload.insert_id && {
         insert_id: payload.insert_id,
       }),
-      ...(reportRevenue && { revenue: payload.revenue ?? undefined }),
-      ...(reportRevenue && { revenueType: payload.revenueType || undefined }),
-      ...(reportRevenue && { productId: payload.productId || undefined }),
-      ...(payload.quantity && { quantity: payload.quantity }),
-      // Currency conversion uses the native field, separate from event_properties.currency.
-      // https://github.com/managed-components/amplitude/issues/18
-      // https://amplitude.com/docs/data/currency-conversion#enabling-conversion
-      ...(payload.currency && { currency: payload.currency }),
+      ...(reportRevenue && {
+        revenue: payload.revenue ?? undefined,
+        revenueType: payload.revenueType || undefined,
+        productId: payload.productId || undefined,
+      }),
+      quantity: getQuantity(payload.quantity),
     }
 
     for (const [key, value] of Object.entries(payload)) {
@@ -151,7 +160,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     // Share this event's IDs directly. A separate Zaraz action can read stale storage.
     // https://github.com/managed-components/amplitude/issues/20
     // https://managedcomponents.dev/specs/client/execute/
-    if (settings.data_layer_identity && (pageview || isNewSession)) {
+    if (shareIdentity && (pageview || isNewSession)) {
       const message = JSON.stringify({
         event: settings.data_layer_event_name || 'amplitude_identity',
         amplitude_identity: {
@@ -174,19 +183,29 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     let { payload } = event
     payload = { ...payload, ...payload.ecommerce }
     delete payload.ecommerce
+    // Prefer the outer user ID when WebCM also supplies a nested ID.
+    // https://github.com/managed-components/amplitude/issues/22
+    // https://github.com/cloudflare/webcm/blob/8fb1eb25dd242a36cc8ae5d7a62488862edc79b1/src/server.ts#L128-L135
+    if (event.payload.user_id) payload.user_id = event.payload.user_id
     if (type === 'ecommerce') {
       payload.event_type = name
-      // An order without line items still has a valid event to send.
-      // https://github.com/managed-components/amplitude/issues/31
-      // https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys
       const { products } = payload
-      const items =
-        Array.isArray(products) && products.length ? products : undefined
-      payload.productId ??= items?.map(product => product.product_id).join()
-      payload.quantity ??= items?.reduce(
-        (sum, product) => sum + parseInt(product.quantity, 10),
-        0
-      )
+      if (!Array.isArray(products) || !products.length) return payload
+
+      const ids = products.map(product => product?.product_id)
+      if (
+        ids.every(id =>
+          typeof id === 'string' ? id.trim() : Number.isSafeInteger(id)
+        )
+      ) {
+        payload.productId ??= ids.join()
+      }
+
+      // https://developers.cloudflare.com/zaraz/web-api/ecommerce/#product-list-viewed
+      const quantities = products.map(product => getQuantity(product?.quantity))
+      if (quantities.every((value): value is number => value !== undefined)) {
+        payload.quantity ??= quantities.reduce((sum, value) => sum + value, 0)
+      }
     }
     return payload
   }

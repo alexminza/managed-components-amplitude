@@ -14,7 +14,7 @@ Zaraz can send an automatic pageview and a queued `zaraz.track()` from one brows
 
 In the custom tool’s **Default Fields**, map [Zaraz Random Number](#zaraz-random-number-string-optional) and [Zaraz Timestamp](#zaraz-timestamp-milliseconds-string-optional) for all actions. No Context Enricher is required.
 
-- **Device ID** — If neither an explicit nor a stored device ID exists, both calls derive the same [UUIDv5](https://www.rfc-editor.org/rfc/rfc9562.html#section-5.5) from `<zaraz_timestamp_ms>-<zaraz_random>` using a fixed namespace. If either field is missing, each call generates its own UUIDv4. [Cloudflare #38](https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/38) requests a shared UUIDv4.
+- **Device ID** — The component uses the explicit `device_id` first, then the stored ID. If neither exists, it derives a [UUIDv5](https://www.rfc-editor.org/rfc/rfc9562.html#section-5.5) from `<zaraz_timestamp_ms>-<zaraz_random>` in the namespace derived from `api_key`. If either request field is missing, each call generates its own UUIDv4 instead. [Cloudflare #38](https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/38) requests a shared UUIDv4.
 - **Session ID** — When the session is missing or has [expired](https://github.com/managed-components/amplitude/issues/23), both calls use `zaraz_timestamp_ms`. Without it, each call uses its own clock.
 
 The component [shares the IDs directly with the data layer](https://github.com/managed-components/amplitude/issues/20) when enabled. Both calls can push the same ID pair. This workaround only coordinates events within one browser request.
@@ -32,7 +32,7 @@ The component [shares the IDs directly with the data layer](https://github.com/m
 
 #### API Key `string` _required_
 
-`api_key` Used to pass your Amplitude's Project API key. See [Find your Amplitude Project API Credentials](https://www.docs.developers.amplitude.com/analytics/find-api-credentials/) for help locating your credentials.
+`api_key` Enter the API key for the Amplitude project that should receive events. To [find your API key](https://amplitude.com/docs/apis/authentication#find-your-api-key-and-secret-key), open **Settings → Projects** in Amplitude and select the project. On the **General** tab, choose **Manage** next to **API Key**.
 
 #### Share Device and Session IDs `boolean` _optional_
 

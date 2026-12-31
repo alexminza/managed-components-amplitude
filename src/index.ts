@@ -1,10 +1,6 @@
 import { ComponentSettings, Manager, MCEvent } from '@managed-components/types'
 import UAParser from 'ua-parser-js'
-import { v5 as uuidv5 } from 'uuid'
-
-// Use a fixed namespace until Zaraz supplies a UUID per request.
-// https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/38
-const DEVICE_ID_NAMESPACE = '643242ae-64aa-4851-9912-ba2fd9df1b1b'
+import { NIL, v5 as uuidv5 } from 'uuid'
 
 // Get the user ID supplied with the event, if it does not exist, then do not set it.
 const getUserId = (payload: MCEvent['payload']): string | null => {
@@ -15,21 +11,27 @@ const getUserId = (payload: MCEvent['payload']): string | null => {
   return userId
 }
 
-// Get the device ID stored in the client, if it does not exist, make a random one, save it in the client, and return it.
-const getDeviceId = (event: MCEvent) => {
-  const { client } = event
-  let deviceId = event.payload.device_id || client.get('device_id')
-  if (!deviceId) {
-    // A pageview and a queued track can both see an empty device ID.
-    // Use shared request values until Zaraz passes writes between calls.
-    // https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/37
-    const { zaraz_random, zaraz_timestamp_ms } = event.payload
-    deviceId =
-      zaraz_timestamp_ms && zaraz_random
-        ? uuidv5(`${zaraz_timestamp_ms}-${zaraz_random}`, DEVICE_ID_NAMESPACE)
-        : crypto.randomUUID()
-    client.set('device_id', deviceId, { scope: 'infinite' })
+const getDeviceId = (event: MCEvent, settings: ComponentSettings) => {
+  const { client, payload } = event
+  const existingId = payload.device_id || client.get('device_id')
+  if (existingId) return existingId
+
+  // A pageview and a queued track can both see empty storage. Derive the
+  // same ID per API key until Zaraz shares writes or supplies a request UUID.
+  // https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/37
+  // https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/38
+  const { zaraz_random, zaraz_timestamp_ms } = payload
+  let deviceId: string
+  if (zaraz_timestamp_ms && zaraz_random) {
+    const deviceIdNamespace = uuidv5(settings.api_key, NIL)
+    deviceId = uuidv5(
+      `${zaraz_timestamp_ms}-${zaraz_random}`,
+      deviceIdNamespace
+    )
+  } else {
+    deviceId = crypto.randomUUID()
   }
+  client.set('device_id', deviceId, { scope: 'infinite' })
   return deviceId
 }
 
@@ -122,7 +124,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
       os_version: parsedUserAgent.os.version,
       device_manufacturer: parsedUserAgent.device.vendor,
       device_model: parsedUserAgent.device.model,
-      device_id: getDeviceId(event),
+      device_id: getDeviceId(event, settings),
       // Currency conversion uses the native field, separate from event_properties.currency.
       // https://github.com/managed-components/amplitude/issues/18
       // https://amplitude.com/docs/data/currency-conversion#enabling-conversion

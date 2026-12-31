@@ -47,13 +47,14 @@ it('shares IDs across independent handlers for one Zaraz request', async () => {
     zaraz_random: '123.45',
     zaraz_timestamp_ms: '1700000000123',
   }
-  const page = await setup({ data_layer_identity: true })
-  const track = await setup({ data_layer_identity: true })
+  const settings = { api_key: 'test-key-a', data_layer_identity: true }
+  const page = await setup(settings)
+  const track = await setup(settings)
   await page.emit('pageview', { ...request })
   vi.setSystemTime(start + 500)
   await track.emit('event', { ...request, event_type: 'signup' })
 
-  const deviceId = '9d4d5abe-eb0d-5b73-8510-6bcffd513099'
+  const deviceId = '2e29ccda-8c97-5b6e-8dc8-8e692c12cd5b'
   const sessionId = 1700000000123
   for (const { events, storage, window } of [page, track]) {
     expect(events[0]).toMatchObject({
@@ -69,6 +70,15 @@ it('shares IDs across independent handlers for one Zaraz request', async () => {
       sessionId,
     })
   }
+
+  const other = await setup({ api_key: 'test-key-b' })
+  await other.emit('pageview', { ...request })
+  expect(other.events[0].device_id).toBe('7963f605-c570-5f7a-a4c7-f6641d553e7f')
+
+  const rotated = await setup({ api_key: 'test-key-b' })
+  rotated.storage.set('device_id', deviceId)
+  await rotated.emit('pageview', { ...request })
+  expect(rotated.events[0].device_id).toBe(deviceId)
 })
 
 it('uses the request timestamp only for a new session on a returning device', async () => {

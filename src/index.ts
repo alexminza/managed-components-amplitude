@@ -16,8 +16,9 @@ const getDeviceId = (event: MCEvent, settings: ComponentSettings) => {
   const existingId = payload.device_id || client.get('device_id')
   if (existingId) return existingId
 
-  // A pageview and a queued track can both see empty storage. Derive the
-  // same ID per API key until Zaraz shares writes or supplies a request UUID.
+  // Pageviews and queued tracks can both see empty storage. Derive the same
+  // ID per request and API key until Zaraz shares writes or a request UUID.
+  // https://www.rfc-editor.org/rfc/rfc9562.html#section-5.5
   // https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/37
   // https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/38
   const { zaraz_random, zaraz_timestamp_ms } = payload
@@ -75,6 +76,8 @@ const getQuantity = (value: unknown) => {
 
 export default async function (manager: Manager, settings: ComponentSettings) {
   const { data_layer_identity } = settings
+  // The Worker adapter forwards settings without converting strings to booleans.
+  // https://github.com/cloudflare/managed-component-to-cloudflare-worker/blob/ac4adcebf49ecc5fb59851ce268e8cb20af64a24/src/handler.ts#L110-L121
   const shareIdentity =
     data_layer_identity === true || data_layer_identity === 'true'
   const sessionTimeout = parseInt(settings.session_timeout, 10)
@@ -150,6 +153,7 @@ export default async function (manager: Manager, settings: ComponentSettings) {
     for (const [key, value] of Object.entries(payload)) {
       // Keep the Zaraz request fields out of Amplitude event properties.
       if (key === 'zaraz_random' || key === 'zaraz_timestamp_ms') continue
+      // The user_ prefix also maps user_id to user_properties.id.
       if (key.startsWith('user_')) {
         eventData.user_properties[key.substring(5)] = value
       } else if (key.startsWith('groups_')) {

@@ -14,7 +14,7 @@ Zaraz can send an automatic pageview and a queued `zaraz.track()` from one brows
 
 In the custom tool’s **Default Fields**, map [Zaraz Random Number](#zaraz-random-number-string-optional) and [Zaraz Timestamp](#zaraz-timestamp-milliseconds-string-optional) for all actions. No Context Enricher is required.
 
-- **Device ID** — The component uses the explicit `device_id` first, then the stored ID. If neither exists, it derives a [UUIDv5](https://www.rfc-editor.org/rfc/rfc9562.html#section-5.5) from `<zaraz_timestamp_ms>-<zaraz_random>` in the namespace derived from `api_key`. If either request field is missing, each call generates its own UUIDv4 instead. [Cloudflare #38](https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/38) requests a shared UUIDv4.
+- **Device ID** — An explicit `device_id` applies only to the current event. Otherwise, the component reuses the stored ID. On a first visit, both request fields let the pageview and queued event share a new device ID. If either field is missing, the two events can receive different IDs ([Cloudflare #38](https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/38)).
 - **Session ID** — When the session is missing or has [expired](https://github.com/managed-components/amplitude/issues/23), both calls use `zaraz_timestamp_ms`. Without it, each call uses its own clock.
 
 The component [shares the IDs directly with the data layer](https://github.com/managed-components/amplitude/issues/20) when enabled. Both calls can push the same ID pair. This workaround only coordinates events within one browser request.
@@ -36,13 +36,11 @@ The component [shares the IDs directly with the data layer](https://github.com/m
 
 #### Share Device and Session IDs `boolean` _optional_
 
-`data_layer_identity` Share the [device and session IDs](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions#how-the-sdk-chooses-identifiers-on-load) with the [data layer](https://developers.google.com/tag-platform/tag-manager/datalayer) on each pageview and when a new session starts ([#20](https://github.com/managed-components/amplitude/issues/20)). Off by default. Enable with `true` or the [string](https://github.com/cloudflare/managed-component-to-cloudflare-worker/blob/ac4adcebf49ecc5fb59851ce268e8cb20af64a24/src/handler.ts#L110-L121) `"true"`. A positive `session_timeout` is included as `amplitude_identity.sessionTimeout` in milliseconds.
-
-Sharing requires [script permission](https://managedcomponents.dev/specs/manifest/permissions/) for [`client.execute()`](https://managedcomponents.dev/specs/client/execute/). A [`device_id` override](src/identity.test.ts) affects only that event.
+`data_layer_identity` Set to `true` to share device and session IDs with the [data layer](https://developers.google.com/tag-platform/tag-manager/datalayer) on each pageview and when a new session starts ([#20](https://github.com/managed-components/amplitude/issues/20)). Google Tag Manager can use these IDs to initialize the [Amplitude Browser SDK](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions#how-the-sdk-chooses-identifiers-on-load). Sharing is off by default and requires [script execution permission](https://managedcomponents.dev/specs/manifest/permissions/).
 
 #### Data Layer Event Name `string` _optional_
 
-`data_layer_event_name` Override the [default event name](src/index.ts) `amplitude_identity`. With [Zaraz data layer compatibility](https://developers.cloudflare.com/zaraz/advanced/datalayer-compatibility/), exclude the configured event name from All Tracks actions forwarding events to Amplitude ([#19](https://github.com/managed-components/amplitude/issues/19)).
+`data_layer_event_name` When ID sharing is enabled, leave this field blank to use `amplitude_identity` or enter a custom event name. In Google Tag Manager, use the same name for the [Custom Event trigger](https://support.google.com/tagmanager/answer/7679219?hl=en). If [Zaraz data layer compatibility](https://developers.cloudflare.com/zaraz/advanced/datalayer-compatibility/) is enabled, exclude this event from **All Tracks** actions that forward events to Amplitude ([#19](https://github.com/managed-components/amplitude/issues/19)).
 
 #### Minimun Id Length `Integer`, _optional_
 
@@ -50,7 +48,7 @@ Sharing requires [script permission](https://managedcomponents.dev/specs/manifes
 
 #### Session Timeout `Integer`, _optional_
 
-`session_timeout` Set the inactivity timeout in milliseconds ([#23](https://github.com/managed-components/amplitude/issues/23)). Leave it unset for session-scoped storage. Use `1800000` to match the [Browser SDK’s default](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions#how-sessions-work). Each event refreshes the [expiry](https://managedcomponents.dev/specs/client/set/) without changing the [session start](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys). After expiry, the [next event](src/session.test.ts) starts a new session.
+`session_timeout` Set the inactivity limit in milliseconds. Each event restarts the timer. After the timeout, the next event starts a new session ([#23](https://github.com/managed-components/amplitude/issues/23)). Use `1800000` to match the [Amplitude Browser SDK’s default of 30 minutes](https://amplitude.com/docs/sdks/analytics/browser/browser-sdk-2/identity-and-sessions#how-sessions-work). Leave this field blank to keep the session ID for the [browser session](https://managedcomponents.dev/specs/client/set/). With ID sharing enabled, a positive timeout is available as `amplitude_identity.sessionTimeout`.
 
 ## Fields Description
 
@@ -60,7 +58,7 @@ Fields are properties that can/must be sent with certain events.
 
 ##### Event Type `string` _required_
 
-`event_type` The [component](src/index.ts) uses `pageview` for pageviews, `payload.event_type` for ordinary events, and `event.name` for [ecommerce events](#ecommerce). For example, in WebCM, `webcm.track('event', {event_type: 'signup'})` sends `event_type: 'signup'`.
+`event_type` Only the **Event** action requires you to supply an [event name](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys). For example, in WebCM, `webcm.track('event', {event_type: 'signup'})` sends `event_type: 'signup'`. In Zaraz, map `event_type` to `{{ client.__zarazTrack }}` to preserve the [original event name](https://developers.cloudflare.com/zaraz/reference/context/#event-properties). **Include Event Properties** alone does not supply the name ([Cloudflare #34](https://github.com/cloudflare/managed-component-to-cloudflare-worker/issues/34)). Pageviews use `pageview` automatically, and [ecommerce events](#ecommerce) use their own names.
 
 ---
 
@@ -70,7 +68,7 @@ Amplitude distinguishes between Event Properties, User Properties, and Group Pro
 
 ##### EU Data Residency `boolean` _optional_
 
-`eu_data` Set this field to boolean `true` on each event for an [Amplitude EU project](https://amplitude.com/docs/apis/analytics/http-v2). For the default region, omit the field or use boolean `false`. The [component](src/index.ts) reads the top-level event payload. In [Zaraz](https://developers.cloudflare.com/zaraz/advanced/load-custom-managed-component/), use a default field for all actions. The tool setting alone has no effect, and the string `"false"` selects the EU host ([#34](https://github.com/managed-components/amplitude/issues/34)).
+`eu_data` For an [Amplitude EU project](https://amplitude.com/docs/apis/analytics/http-v2#regions), set this field to the boolean `true` at the top level of every event. In [Zaraz](https://developers.cloudflare.com/zaraz/advanced/load-custom-managed-component/), use **Default Fields** for all actions. For the default region, omit this field or use the boolean `false`. The tool setting alone has no effect. The string `"false"` sends events to the EU region ([#34](https://github.com/managed-components/amplitude/issues/34)).
 
 ##### Event Properties `object` _optional_
 
@@ -86,15 +84,15 @@ Amplitude distinguishes between Event Properties, User Properties, and Group Pro
 
 ##### Zaraz Random Number `string` _optional_
 
-`zaraz_random` In Zaraz **Default Fields**, enter `{{ system.misc.random }}`. Use with `zaraz_timestamp_ms` for the [Zaraz identity workaround](#zaraz-identity-workaround).
+`zaraz_random` In Zaraz **Default Fields**, enter `{{ system.misc.random }}`. Pair this [request-specific number](https://developers.cloudflare.com/zaraz/reference/context/#miscellaneous) with `zaraz_timestamp_ms` so a pageview and a queued event from the same request share a [new device ID](#zaraz-identity-workaround).
 
 ##### Zaraz Timestamp (Milliseconds) `string` _optional_
 
-`zaraz_timestamp_ms` In Zaraz **Default Fields**, enter `{{ system.misc.timestampMilliseconds }}`. The component excludes both [request fields](https://developers.cloudflare.com/zaraz/reference/context/) from Amplitude event properties.
+`zaraz_timestamp_ms` In Zaraz **Default Fields**, enter `{{ system.misc.timestampMilliseconds }}`. This [timestamp](https://developers.cloudflare.com/zaraz/reference/context/#miscellaneous) gives events in the same request a common start time for a new session. Pair it with `zaraz_random` to [share the device ID](#zaraz-identity-workaround) on a first visit.
 
 ##### User ID `string` _optional_
 
-`user_id` Identifies a known user in [Amplitude](https://amplitude.com/docs/apis/analytics/http-v2#event-array-keys). For [WebCM](https://github.com/cloudflare/webcm/blob/8fb1eb25dd242a36cc8ae5d7a62488862edc79b1/src/server.ts#L128-L135) ecommerce events, the [top-level ID takes precedence](src/user-id.test.ts) over `ecommerce.user_id` ([#22](https://github.com/managed-components/amplitude/issues/22)). The component uses the same ID for `user_id` and `user_properties.id` and omits both when no ID is supplied.
+`user_id` Send a [stable, unique ID](https://amplitude.com/docs/data/sources/instrument-track-unique-users) for each signed-in user. Use the same ID across devices and omit it for anonymous visitors. For WebCM ecommerce events, set `user_id` at the top level if you need to override `ecommerce.user_id` ([#22](https://github.com/managed-components/amplitude/issues/22)).
 
 ---
 
